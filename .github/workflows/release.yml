@@ -8,67 +8,24 @@ permissions:
   contents: write
 
 jobs:
-  test:
-    runs-on: ubuntu-22.04
+  release:
+    # Windows 版完全在 Linux 交叉編譯：Go 不需要 cgo，NSIS 也有 Linux 版
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Linux dependencies
+      - name: Check tag matches package.json version
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
-            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
-            libdbus-1-dev libx11-dev libxi-dev libxtst-dev
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-
-      - run: pnpm install
-
-      - name: Frontend typecheck and build
-        run: pnpm build
-
-      - name: Rust tests
-        working-directory: src-tauri
-        run: cargo test
-
-  build:
-    needs: test
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # macOS 出 universal binary（Apple Silicon + Intel 通吃）
-          - platform: macos-latest
-            args: --target universal-apple-darwin
-            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
-          # AppImage 在舊版 Ubuntu 建置以獲得最大 glibc 相容性
-          - platform: ubuntu-22.04
-            args: ""
-            rust-targets: ""
-          - platform: windows-latest
-            args: ""
-            rust-targets: ""
-    runs-on: ${{ matrix.platform }}
-    steps:
-      - uses: actions/checkout@v7
+          version=$(node -p 'require("./package.json").version')
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME 與 package.json 版本 $version 不符"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Extract changelog for this tag
-        id: changelog
-        shell: bash
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          header="## [$version]"
+          header="## [$VERSION]"
           notes=$(awk -v hdr="$header" '
             index($0, hdr) == 1 { found=1; next }
             /^## \[/ { if (found) exit }
@@ -77,19 +34,14 @@ jobs:
           if [ -z "$(echo "$notes" | tr -d '[:space:]')" ]; then
             notes="_（此版本尚未於 CHANGELOG.md 中記錄）_"
           fi
-          {
-            echo "notes<<CHANGELOG_EOF"
-            echo "$notes"
-            echo "CHANGELOG_EOF"
-          } >> "$GITHUB_OUTPUT"
+          cat > release-notes.md <<NOTES
+          $notes
 
-      - name: Install Linux dependencies
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
-            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
-            libdbus-1-dev libx11-dev libxi-dev libxtst-dev
+          | 檔案 | 說明 |
+          |---|---|
+          | \`MyTranslator-$VERSION-setup.exe\` | 安裝版（免系統管理員權限；可直接覆蓋舊版） |
+          | \`MyTranslator-$VERSION-portable.exe\` | 免安裝版（需系統有 WebView2，Win10/11 通常內建） |
+          NOTES
 
       - uses: pnpm/action-setup@v6
 
@@ -98,49 +50,36 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v7
         with:
-          targets: ${{ matrix.rust-targets }}
+          go-version-file: go.mod
 
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nsis
+          CGO_ENABLED=0 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 
       - run: pnpm install
 
-      - name: Build and publish release assets
-        uses: tauri-apps/tauri-action@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "MyTranslator ${{ github.ref_name }}"
-          releaseBody: |
-            ${{ steps.changelog.outputs.notes }}
+      - name: Unit tests
+        run: CGO_ENABLED=0 go test -tags purego ./...
 
-            | 平台 | 檔案 |
-            |---|---|
-            | Windows 安裝版 | `*-setup.exe` |
-            | Windows 免安裝版 | `*-portable.exe`（需系統有 WebView2，Win10/11 通常內建） |
-            | macOS | `*.dmg`（未簽名，首次開啟需 `xattr -cr MyTranslator.app`） |
-            | Linux | `*.AppImage`（`chmod +x` 後直接執行） |
-          releaseDraft: false
-          prerelease: false
-          args: ${{ matrix.args }}
+      - name: Build exe
+        run: scripts/run-windows.sh --build
 
-      # tauri-action 只上傳 bundle 產物，portable exe（cargo 產出的裸執行檔，
-      # 前端資產已內嵌）需另外改名上傳
-      - name: Upload portable exe (Windows)
-        if: matrix.platform == 'windows-latest'
-        shell: pwsh
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build installer
         run: |
-          $tag = "${{ github.ref_name }}"
-          $exe = Get-ChildItem src-tauri/target/release -Filter *.exe |
-            Where-Object { $_.BaseName -in @('mytranslator', 'MyTranslator') } |
-            Select-Object -First 1
-          if (-not $exe) { throw "portable exe not found in src-tauri/target/release" }
-          $portable = "MyTranslator-$tag-portable.exe"
-          Copy-Item $exe.FullName $portable
-          gh release upload $tag $portable --clobber
+          makensis -V2 -DVERSION="$VERSION" -DEXE=../../bin/MyTranslator.exe \
+            -DOUTFILE="../../bin/MyTranslator-$VERSION-setup.exe" build/windows/installer.nsi
+          cp bin/MyTranslator.exe "bin/MyTranslator-$VERSION-portable.exe"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "MyTranslator $GITHUB_REF_NAME" \
+            --notes-file release-notes.md \
+            "bin/MyTranslator-$VERSION-setup.exe" \
+            "bin/MyTranslator-$VERSION-portable.exe"

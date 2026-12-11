@@ -20,3 +20,12 @@ body,
 .selectable {
   user-select: text;
 }
+
+/* popup 標題列可拖曳移動；CSS 變數會繼承，互動元件需明確排除 */
+.drag-region {
+  --wails-draggable: drag;
+}
+.drag-region button,
+.drag-region select {
+  --wails-draggable: no-drag;
+}

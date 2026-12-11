@@ -1,82 +1,80 @@
 # MyTranslator
 
-跨平台（Windows / macOS / Linux）桌面翻譯工具。在任何應用中選取文字後快速按兩次複製快捷鍵（Windows/Linux: `Ctrl+C+C`，macOS: `Cmd+C+C`），翻譯結果即彈出在游標旁 —— 體驗對標 DeepL 桌面版。
+Windows 桌面翻譯工具。在任何應用中選取文字後快速按兩次 `Ctrl+C`，翻譯結果即彈出在游標旁。
 
 ## 功能
 
-- **雙擊複製觸發翻譯**：被動監聽全域鍵盤事件（不攔截、不影響正常複製），400ms 內兩次 Ctrl+C 觸發。Windows/macOS/Linux X11 走 `rdev`，Linux Wayland 走 `evdev`（讀 `/dev/input`）
+- **雙擊複製觸發翻譯**：偵測 400ms 內兩次按著 Ctrl 的剪貼簿寫入（`GetClipboardSequenceNumber` + `GetAsyncKeyState`），不攔截、不使用鍵盤 hook，不影響正常複製
+- **備用快捷鍵 `Ctrl+Alt+T`**：翻譯目前剪貼簿內容
+- **不搶焦點的翻譯彈窗**：彈出後可繼續在原本的程式操作；Esc、點擊彈窗外或切換視窗即收起
 - **可插拔翻譯引擎**：
   - Google Cloud 翻譯（官方 Cloud Translation API，自備 API key；每月前 50 萬字元免費，需在綁定帳單的 GCP 專案啟用 Cloud Translation API）
   - Gemini AI（自備 API key，可於 [Google AI Studio](https://aistudio.google.com/apikey) 免費取得）
-- API key 儲存於作業系統憑證庫（Windows 憑證管理員 / macOS 鑰匙圈）
+- 本機用量估算與上限（Google Cloud 每月字元、Gemini 每日請求）
+- API key 儲存於 Windows 憑證管理員
 - 常駐系統匣、單一實例、可設定開機自啟
 
 ## 技術棧
 
-Tauri 2（Rust 後端）+ React 19 + TypeScript + Tailwind CSS v4
+Go + [Wails v3](https://v3.wails.io/)（系統 WebView2）+ React 19 + TypeScript + Tailwind CSS v4
 
 ```
-src/                    # 前端（依 window label 路由）
-  windows/popup/        # 翻譯彈窗（無邊框、置頂、跟隨游標）
-  windows/settings/     # 設定頁
-  lib/                  # invoke 封裝、語言清單
-src-tauri/src/
-  hotkey/               # 雙擊偵測狀態機（含單元測試）+ rdev / evdev 監聽後端
-  engines/              # TranslationEngine trait + google / google_cloud / gemini 實作
-  settings.rs           # tauri-plugin-store + keyring
-  window.rs             # popup 游標定位（多螢幕 / DPI 夾取）
-  tray.rs               # 系統匣選單
+main.go / app.go / popup.go   # 視窗、系統匣、給前端呼叫的服務、翻譯彈窗
+internal/
+  trigger/                    # 雙擊複製偵測（剪貼簿流水號 + Ctrl 狀態）
+  platform/                   # Win32：備用快捷鍵、游標、不搶焦點的彈窗、開機自啟
+  engine/                     # Engine 介面 + google_cloud / gemini 實作
+  settings/ usage/ store/     # 設定與用量（%APPDATA%\com.chienhua.mytranslator\*.json）
+  secret/                     # API key（Windows 憑證管理員）
+  update/                     # 檢查 GitHub 新版
+src/                          # 前端（依 URL hash 路由：設定頁 / 翻譯彈窗）
+bindings/                     # wails3 產生的前端綁定（勿手動修改）
+build/windows/                # 圖示、manifest、NSIS 安裝程式腳本
 ```
 
 ## 開發
 
-前置需求：Node.js 24+（見 `.nvmrc`，可用 `nvm use` 切換）、pnpm、Rust stable。
+前置需求：Node.js 24+（見 `.nvmrc`）、pnpm、Go 1.26+、wails3 CLI。
 
 ```bash
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+# 在沒有 GTK 的環境（例如 WSL）安裝：CGO_ENABLED=0 go install ...
 pnpm install
-pnpm tauri dev      # 開發模式
-pnpm tauri build    # 打包（Windows: NSIS；macOS: .app/.dmg；Linux: AppImage）
 ```
 
-測試：
+### 在 WSL 開發
+
+Windows 版是純 Go（不需要 cgo），可在 WSL 交叉編譯並直接在 Windows 桌面執行：
 
 ```bash
-cd src-tauri && cargo test        # 引擎解析 + 雙擊偵測狀態機
-pnpm build                        # 前端型別檢查 + 建置
+scripts/run-windows.sh          # 建置並在 Windows 啟動（複製到 %USERPROFILE%\MyTranslatorDev）
+pnpm dev                        # 另開終端機啟動 Vite，再執行：
+scripts/run-windows.sh --dev    # app 載入 WSL 的開發伺服器，前端改動即時更新
+scripts/run-windows.sh --build  # 只建置 bin/MyTranslator.exe
 ```
 
-### 平台注意事項
+修改 Go 服務的方法簽章後，腳本會重新產生 `bindings/`，記得一併提交。
 
-- **Windows 原生**：需安裝 [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)（C++ 工作負載）+ [Rust](https://rustup.rs/)，無需其他權限。
-- **macOS**：全域鍵盤監聽需要「系統設定 → 隱私權與安全性 → 輔助使用」授權，首次啟動會自動跳出系統提示；授權後需重啟 app。未簽名的打包產物需 `xattr -cr MyTranslator.app` 解除隔離（正式發佈需 Apple Developer 簽名 + 公證）。
-- **Linux**：建置依賴：
+### 測試
 
-  ```bash
-  sudo apt-get install -y build-essential pkg-config libssl-dev \
-    libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-    librsvg2-dev libxdo-dev libx11-dev libxi-dev libxtst-dev libdbus-1-dev
-  ```
-
-  | Session | 快捷鍵 | popup 位置 | 額外設定 |
-  |---|---|---|---|
-  | X11 | ✅ rdev | 跟隨游標 | 無 |
-  | Wayland | ✅ evdev | 由合成器擺放（通常置中） | `sudo usermod -aG input $USER` 後重新登入 |
-
-  其他注意事項：API key 存 GNOME Keyring / KWallet（需 secret-service，桌面環境內建）；GNOME 顯示系統匣需安裝 AppIndicator 擴充套件；Wayland 下無權限時設定頁會顯示引導警告。
-
-- **WSL2**：WSLg 可跑 Linux 版做冒煙測試與編譯/單元測試，但 WSLg 鍵盤輸入走 RDP 不經 evdev、也攔不到 Windows 原生按鍵，`Ctrl+C+C` 全流程請在 Windows 原生或實機 Linux 驗證。
+```bash
+CGO_ENABLED=0 go test -tags purego ./...   # 偵測狀態機、引擎解析、用量、設定相容性
+pnpm build                                  # 前端型別檢查 + 建置
+```
 
 ## 發佈（CI）
 
-本機不需要任何平台工具鏈。GitHub Actions 會在打 tag 時自動建置三平台產物並發佈 Release：
+打 tag 時 GitHub Actions 在 Linux 交叉編譯並發佈 Release（tag 需與 `package.json` 版本相同）：
 
 ```bash
-git tag v0.1.0 && git push origin v0.1.0
+git tag v0.2.0 && git push origin v0.2.0
 ```
 
-產物：Windows 安裝版（NSIS `*-setup.exe`）與免安裝版（`*-portable.exe`，前端已內嵌、僅依賴系統 WebView2）、macOS universal `.dmg`（Apple Silicon + Intel）、Linux `.AppImage`。另有 `ci.yml` 在每次 push/PR 跑前端建置、`cargo test` 與警告檢查。
+產物：安裝版（NSIS `*-setup.exe`，每位使用者安裝、免系統管理員權限）與免安裝版（`*-portable.exe`，僅依賴系統 WebView2）。安裝版可直接覆蓋 Tauri 版，設定、用量與 API key 都會沿用。另有 `ci.yml` 在每次 push/PR 跑前端建置、綁定一致性檢查、Go 測試與 Windows 目標的 vet/編譯。
 
 ## 已知限制
 
+- 只支援 Windows 10/11
 - 所有翻譯引擎都需自備 API key，首次使用前請到設定頁填入
 - 超過 5000 字元的複製內容不觸發翻譯（避免大檔複製誤觸）
+- 翻譯彈窗顯示期間會暫時佔用 Esc 鍵（用來關閉彈窗）

@@ -1,0 +1,102 @@
+// MyTranslator：選取文字後快速按兩次 Ctrl+C，翻譯結果彈出在游標旁。
+package main
+
+import (
+	"embed"
+	"log"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+
+	"mytranslator/internal/settings"
+	"mytranslator/internal/store"
+)
+
+//go:embed all:dist
+var assets embed.FS
+
+//go:embed build/tray.png
+var trayIcon []byte
+
+func init() {
+	application.RegisterEvent[string]("translate-request")
+}
+
+func main() {
+	svc := NewApp(settings.Load())
+	var mainWin *application.WebviewWindow
+
+	app := application.New(application.Options{
+		Name:        "MyTranslator",
+		Description: "Desktop translator with Ctrl+C+C popup translation",
+		Services:    []application.Service{application.NewService(svc)},
+		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: store.AppID,
+			// 重複啟動時改為顯示既有的設定視窗
+			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
+				if mainWin != nil {
+					mainWin.Show()
+					mainWin.Focus()
+				}
+			},
+		},
+	})
+	svc.app = app
+
+	mainWin = app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:      "main",
+		Title:     "MyTranslator",
+		Width:     760,
+		Height:    600,
+		MinWidth:  560,
+		MinHeight: 480,
+		URL:       "/",
+	})
+	// 關閉視窗只隱藏，app 常駐系統匣
+	mainWin.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		mainWin.Hide()
+		e.Cancel()
+	})
+
+	popup := &Popup{app: app, win: newPopupWindow(app), hotkeys: &svc.hotkeys}
+	popup.win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		e.Cancel()
+		go popup.Hide()
+	})
+	svc.popup = popup
+
+	setupTray(app, svc, mainWin)
+
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		popup.hideInitial()
+		svc.start()
+	})
+
+	if err := app.Run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func setupTray(app *application.App, svc *App, mainWin *application.WebviewWindow) {
+	menu := app.NewMenu()
+	menu.Add("開啟設定").OnClick(func(*application.Context) {
+		mainWin.Show()
+		mainWin.Focus()
+	})
+	toggle := menu.AddCheckbox("啟用複製兩次翻譯", svc.enabled.Load())
+	toggle.OnClick(func(ctx *application.Context) {
+		svc.setEnabled(ctx.ClickedMenuItem().Checked())
+	})
+	menu.AddSeparator()
+	menu.Add("結束").OnClick(func(*application.Context) { app.Quit() })
+
+	// 設定頁改了開關時同步系統匣勾選
+	svc.onEnabledSync = func(enabled bool) { toggle.SetChecked(enabled) }
+
+	tray := app.SystemTray.New()
+	tray.SetIcon(trayIcon)
+	tray.SetTooltip("MyTranslator")
+	tray.SetMenu(menu)
+	tray.OnClick(func() { tray.ShowMenu() })
+}

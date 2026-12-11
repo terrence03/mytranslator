@@ -1,0 +1,217 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unicode/utf8"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"mytranslator/internal/engine"
+	"mytranslator/internal/platform"
+	"mytranslator/internal/secret"
+	"mytranslator/internal/settings"
+	"mytranslator/internal/trigger"
+	"mytranslator/internal/update"
+	"mytranslator/internal/usage"
+)
+
+// version 由建置時的 -ldflags "-X main.version=..." 注入（取自 package.json）。
+var version = "dev"
+
+// maxTextLen 超過此長度不觸發翻譯，避免誤觸大檔複製。
+const maxTextLen = 5000
+
+// TranslateResponse 欄位與 Tauri 版相同。
+type TranslateResponse struct {
+	Text           string  `json:"text"`
+	DetectedSource *string `json:"detectedSource"`
+	Engine         string  `json:"engine"`
+	// 接近用量上限時的提醒
+	UsageWarning *string `json:"usageWarning"`
+}
+
+// HotkeyStatus 給設定頁顯示觸發機制的狀態與警告。
+type HotkeyStatus struct {
+	OK            bool    `json:"ok"`
+	Message       *string `json:"message"`
+	FallbackLabel string  `json:"fallbackLabel"`
+	FallbackOK    bool    `json:"fallbackOk"`
+}
+
+// App 是綁定給前端呼叫的服務，方法對應 src/lib/api.ts。
+type App struct {
+	app      *application.App
+	settings *settings.Store
+	registry *engine.Registry
+	popup    *Popup
+	hotkeys  platform.Hotkeys
+
+	// 觸發開關（設定頁 / 系統匣共用）
+	enabled       atomic.Bool
+	onEnabledSync func(bool) // 同步系統匣勾選
+
+	statusMu sync.Mutex
+	status   HotkeyStatus
+}
+
+func NewApp(st *settings.Store) *App {
+	a := &App{settings: st, registry: engine.NewRegistry()}
+	a.enabled.Store(st.Get().HotkeyEnabled)
+	a.status.FallbackLabel = platform.HotkeyLabel
+	return a
+}
+
+// start 啟動剪貼簿監看與備用快捷鍵，在 app 啟動後呼叫。
+func (a *App) start() {
+	src, err := trigger.NewPlatformSource()
+	if err != nil {
+		msg := "複製兩次偵測啟動失敗：" + err.Error()
+		a.setStatus(func(s *HotkeyStatus) { s.OK, s.Message = false, &msg })
+	} else {
+		a.setStatus(func(s *HotkeyStatus) { s.OK = true })
+		go trigger.Watch(context.Background(), src, a.enabled.Load, nil, func() {
+			a.translateClipboard()
+		})
+	}
+
+	go a.hotkeys.Run(func(err error) {
+		a.setStatus(func(s *HotkeyStatus) {
+			s.FallbackOK = err == nil
+			if err != nil {
+				msg := err.Error()
+				s.Message = &msg
+			}
+		})
+	}, func() {
+		if a.enabled.Load() {
+			a.translateClipboard()
+		}
+	}, func() {
+		a.popup.Hide()
+	})
+}
+
+func (a *App) setStatus(f func(*HotkeyStatus)) {
+	a.statusMu.Lock()
+	defer a.statusMu.Unlock()
+	f(&a.status)
+}
+
+// setEnabled 由系統匣切換時呼叫，同步寫入設定。
+func (a *App) setEnabled(enabled bool) {
+	a.enabled.Store(enabled)
+	s := a.settings.Get()
+	s.HotkeyEnabled = enabled
+	_ = a.settings.Set(s)
+}
+
+func (a *App) translateClipboard() {
+	// 部分程式延遲提供剪貼簿內容，稍等再讀
+	time.Sleep(30 * time.Millisecond)
+	text, ok := a.app.Clipboard.Text()
+	text = strings.TrimSpace(text)
+	if !ok || text == "" || utf8.RuneCountInString(text) > maxTextLen {
+		return
+	}
+	a.popup.Show(text)
+}
+
+// ---- 以下為前端可呼叫的方法 ----
+
+func (a *App) Translate(ctx context.Context, engineID, text, target string) (TranslateResponse, error) {
+	e, ok := a.registry.Get(engineID)
+	if !ok {
+		return TranslateResponse{}, fmt.Errorf("未知的翻譯引擎：%s", engineID)
+	}
+	s := a.settings.Get()
+	chars := uint64(utf8.RuneCountInString(text))
+	if err := usage.CheckLimit(engineID, e.Name(), s, chars); err != nil {
+		return TranslateResponse{}, err
+	}
+	res, err := e.Translate(ctx,
+		engine.Request{Text: text, Source: "auto", Target: target},
+		engine.Context{APIKey: secret.Get(engineID), Model: s.GeminiModel})
+	if err != nil {
+		return TranslateResponse{}, err
+	}
+	out := TranslateResponse{Text: res.Text, Engine: engineID}
+	if res.DetectedSource != "" {
+		out.DetectedSource = &res.DetectedSource
+	}
+	if w := usage.Record(engineID, e.Name(), s, chars, res.Tokens); w != "" {
+		out.UsageWarning = &w
+	}
+	return out, nil
+}
+
+func (a *App) ListEngines() []engine.Info { return a.registry.List() }
+
+func (a *App) GetSettings() settings.Settings { return a.settings.Get() }
+
+func (a *App) UpdateSettings(s settings.Settings) error {
+	a.enabled.Store(s.HotkeyEnabled)
+	if a.onEnabledSync != nil {
+		a.onEnabledSync(s.HotkeyEnabled)
+	}
+	return a.settings.Set(s)
+}
+
+func (a *App) SetAPIKey(engineID, key string) error {
+	return secret.Set(engineID, strings.TrimSpace(key))
+}
+
+func (a *App) HasAPIKey(engineID string) bool { return secret.Get(engineID) != "" }
+
+// ValidateAPIKey 用給定 key 打一次最小的翻譯請求驗證有效性；key 為空時退回已儲存的 key。
+// 驗證請求同樣會消耗 Google 端額度，照樣記錄（但不受上限阻擋）。
+func (a *App) ValidateAPIKey(ctx context.Context, engineID, key string) error {
+	e, ok := a.registry.Get(engineID)
+	if !ok {
+		return fmt.Errorf("未知的翻譯引擎：%s", engineID)
+	}
+	s := a.settings.Get()
+	if key = strings.TrimSpace(key); key == "" {
+		key = secret.Get(engineID)
+	}
+	req := engine.Request{Text: "hi", Source: "auto", Target: s.TargetLang}
+	res, err := e.Translate(ctx, req, engine.Context{APIKey: key, Model: s.GeminiModel})
+	if err != nil {
+		return err
+	}
+	usage.Record(engineID, e.Name(), s, uint64(utf8.RuneCountInString(req.Text)), res.Tokens)
+	return nil
+}
+
+func (a *App) GetUsage(engineID string) usage.EngineUsage { return usage.Get(engineID) }
+
+func (a *App) ResetUsage(engineID string) { usage.Reset(engineID) }
+
+func (a *App) HotkeyStatus() HotkeyStatus {
+	a.statusMu.Lock()
+	defer a.statusMu.Unlock()
+	return a.status
+}
+
+func (a *App) CopyText(text string) error {
+	if !a.app.Clipboard.SetText(text) {
+		return fmt.Errorf("寫入剪貼簿失敗")
+	}
+	return nil
+}
+
+func (a *App) GetAutostart() bool { return platform.AutostartEnabled() }
+
+func (a *App) SetAutostart(enabled bool) error { return platform.SetAutostart(enabled) }
+
+func (a *App) AppVersion() string { return version }
+
+func (a *App) CheckForUpdate(ctx context.Context) (update.Info, error) {
+	return update.Check(ctx, version)
+}
+
+func (a *App) HidePopup() { a.popup.Hide() }

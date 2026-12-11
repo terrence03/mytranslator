@@ -1,0 +1,90 @@
+// Package settings 管理使用者設定（settings.json）。
+package settings
+
+import (
+	"strings"
+	"sync"
+
+	"mytranslator/internal/engine"
+	"mytranslator/internal/store"
+)
+
+// Settings 欄位與 JSON 名稱與 Tauri 版相同。
+type Settings struct {
+	DefaultEngine string `json:"defaultEngine"`
+	TargetLang    string `json:"targetLang"`
+	HotkeyEnabled bool   `json:"hotkeyEnabled"`
+	GeminiModel   string `json:"geminiModel"`
+	// "light" | "dark" | "system"
+	Theme string `json:"theme"`
+	// Google Cloud 翻譯每月字元上限（本機估算），0 表示不限制
+	GoogleCloudMonthlyCharLimit uint64 `json:"googleCloudMonthlyCharLimit"`
+	// Gemini 每日請求上限（本機估算），0 表示不限制
+	GeminiDailyRequestLimit uint64 `json:"geminiDailyRequestLimit"`
+}
+
+// Default 回傳預設設定。
+func Default() Settings {
+	return Settings{
+		DefaultEngine: "google-cloud",
+		TargetLang:    "zh-TW",
+		HotkeyEnabled: true,
+		GeminiModel:   engine.DefaultGeminiModel,
+		Theme:         "system",
+		// Cloud Translation 每月免費額度
+		GoogleCloudMonthlyCharLimit: 500_000,
+		GeminiDailyRequestLimit:     0,
+	}
+}
+
+var file = store.File{Name: "settings.json", Key: "settings"}
+
+// Store 是記憶體中的設定，讀寫都經過它。
+type Store struct {
+	mu sync.Mutex
+	s  Settings
+}
+
+// Load 從磁碟讀設定；缺少的欄位用預設值，並套用舊值遷移。
+func Load() *Store {
+	s := Default() // 先填預設，JSON 缺的欄位保持預設（等同 serde(default)）
+	if _, err := file.Load(&s); err != nil {
+		s = Default()
+	}
+	migrate(&s)
+	return &Store{s: s}
+}
+
+// migrate 修正過時的設定值。
+func migrate(s *Settings) {
+	// gemini-2.5 系列已淘汰；gemma-4-31b-it 是舊預設，推理模型不適合翻譯
+	// （思考 token 拖慢回應且服務常過載），一併遷移到目前的預設模型
+	if strings.HasPrefix(s.GeminiModel, "gemini-2.5") || s.GeminiModel == "gemma-4-31b-it" || s.GeminiModel == "" {
+		s.GeminiModel = engine.DefaultGeminiModel
+	}
+	// 免費的 Google 網頁端點（"google"）已移除，改用官方 Cloud Translation
+	if s.DefaultEngine == "google" || s.DefaultEngine == "" {
+		s.DefaultEngine = "google-cloud"
+	}
+	if s.TargetLang == "" {
+		s.TargetLang = "zh-TW"
+	}
+	if s.Theme == "" {
+		s.Theme = "system"
+	}
+}
+
+// Get 回傳目前設定的副本。
+func (st *Store) Get() Settings {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.s
+}
+
+// Set 更新並寫入磁碟。
+func (st *Store) Set(s Settings) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.s = s
+	return file.Save(s)
+}

@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { App } from "../../bindings/mytranslator";
 import type { ThemeMode } from "./theme";
 
 export interface TranslateResponse {
@@ -36,9 +36,12 @@ export interface AppSettings {
 }
 
 export interface HotkeyStatus {
-  backend: string;
+  /** 複製兩次偵測是否正常 */
   ok: boolean;
   message: string | null;
+  /** 備用快捷鍵（翻譯目前剪貼簿內容） */
+  fallbackLabel: string;
+  fallbackOk: boolean;
 }
 
 export interface UpdateInfo {
@@ -48,25 +51,29 @@ export interface UpdateInfo {
   url: string;
 }
 
+/** Go 回傳的 error 在前端是 RuntimeError，取出訊息本身 */
+export function errorMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
 export const api = {
   translate: (engineId: string, text: string, target: string) =>
-    invoke<TranslateResponse>("translate", { engineId, text, target }),
-  listEngines: () => invoke<EngineInfo[]>("list_engines"),
-  getSettings: () => invoke<AppSettings>("get_settings"),
-  updateSettings: (settings: AppSettings) =>
-    invoke<void>("update_settings", { settings }),
-  setApiKey: (engineId: string, key: string) =>
-    invoke<void>("set_api_key", { engineId, key }),
-  hasApiKey: (engineId: string) => invoke<boolean>("has_api_key", { engineId }),
+    App.Translate(engineId, text, target) as Promise<TranslateResponse>,
+  listEngines: async () => (await App.ListEngines()) ?? ([] as EngineInfo[]),
+  getSettings: () => App.GetSettings() as Promise<AppSettings>,
+  updateSettings: (settings: AppSettings) => App.UpdateSettings(settings),
+  setApiKey: (engineId: string, key: string) => App.SetAPIKey(engineId, key),
+  hasApiKey: (engineId: string) => App.HasAPIKey(engineId),
   validateApiKey: (engineId: string, key: string) =>
-    invoke<void>("validate_api_key", { engineId, key }),
+    App.ValidateAPIKey(engineId, key),
   getUsage: (engineId: string) =>
-    invoke<EngineUsage>("get_usage", { engineId }),
-  resetUsage: (engineId: string) => invoke<void>("reset_usage", { engineId }),
-  hotkeyStatus: () => invoke<HotkeyStatus>("hotkey_status"),
-  copyText: (text: string) => invoke<void>("copy_text", { text }),
-  getAutostart: () => invoke<boolean>("get_autostart"),
-  setAutostart: (enabled: boolean) => invoke<void>("set_autostart", { enabled }),
-  appVersion: () => invoke<string>("app_version"),
-  checkForUpdate: () => invoke<UpdateInfo>("check_for_update"),
+    App.GetUsage(engineId) as Promise<EngineUsage>,
+  resetUsage: (engineId: string) => App.ResetUsage(engineId),
+  hotkeyStatus: () => App.HotkeyStatus() as Promise<HotkeyStatus>,
+  copyText: (text: string) => App.CopyText(text),
+  getAutostart: () => App.GetAutostart(),
+  setAutostart: (enabled: boolean) => App.SetAutostart(enabled),
+  appVersion: () => App.AppVersion(),
+  checkForUpdate: () => App.CheckForUpdate() as Promise<UpdateInfo>,
+  hidePopup: () => App.HidePopup(),
 };

@@ -1,5 +1,3 @@
-import { getCurrentWindow } from "@tauri-apps/api/window";
-
 export type ThemeMode = "light" | "dark" | "system";
 
 const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -12,7 +10,6 @@ function resolve(): "light" | "dark" {
 
 function sync() {
   document.documentElement.classList.toggle("dark", resolve() === "dark");
-  void getCurrentWindow().setTheme(mode === "system" ? null : mode);
 }
 
 /** 依設定切換 .dark class；"system" 時額外跟隨系統偏好變化即時更新 */

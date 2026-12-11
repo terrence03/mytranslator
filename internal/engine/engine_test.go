@@ -1,0 +1,94 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+)
+
+func TestParseGoogleCloud(t *testing.T) {
+	r, err := parseGoogleCloud([]byte(`{"data":{"translations":[{"translatedText":"你好","detectedSourceLanguage":"en"}]}}`))
+	if err != nil || r.Text != "你好" || r.DetectedSource != "en" {
+		t.Fatalf("got %+v, %v", r, err)
+	}
+}
+
+func TestParseGoogleCloudRejectsBadShapes(t *testing.T) {
+	for _, raw := range []string{
+		`{"data":{"translations":[]}}`,
+		`{"data":{"translations":[{"translatedText":""}]}}`,
+		`not json`,
+	} {
+		if _, err := parseGoogleCloud([]byte(raw)); err == nil {
+			t.Errorf("expected error for %s", raw)
+		}
+	}
+}
+
+func TestGoogleCloudErrorMapping(t *testing.T) {
+	cases := []struct {
+		status int
+		detail string
+		want   string
+	}{
+		{400, "API key not valid. Please pass a valid API key.", "API key 無效"},
+		{401, "", "API key 無效"},
+		{403, "", "API key 無效"},
+		{403, "Cloud Translation API has not been used in project", "HTTP 403：Cloud Translation API"},
+		{500, "", "HTTP 500"},
+	}
+	for _, c := range cases {
+		if got := googleCloudError(c.status, c.detail).Error(); !strings.Contains(got, c.want) {
+			t.Errorf("%d %q: got %q, want contains %q", c.status, c.detail, got, c.want)
+		}
+	}
+}
+
+func TestParseGemini(t *testing.T) {
+	r, err := parseGemini([]byte(`{
+		"candidates":[{"content":{"parts":[{"text":"你好，世界\n"}],"role":"model"},"finishReason":"STOP"}],
+		"usageMetadata":{"promptTokenCount":40,"candidatesTokenCount":5,"totalTokenCount":45}}`))
+	if err != nil || r.Text != "你好，世界" || r.DetectedSource != "" || r.Tokens != 45 {
+		t.Fatalf("got %+v, %v", r, err)
+	}
+}
+
+func TestParseGeminiSkipsThoughtParts(t *testing.T) {
+	r, err := parseGemini([]byte(`{"candidates":[{"content":{"parts":[
+		{"text":"Let me think about this translation...","thought":true},
+		{"text":"你好"}]}}]}`))
+	if err != nil || r.Text != "你好" {
+		t.Fatalf("got %+v, %v", r, err)
+	}
+}
+
+func TestParseGeminiSurfacesAPIError(t *testing.T) {
+	_, err := parseGemini([]byte(`{"error":{"code":404,"message":"model not found"}}`))
+	if err == nil || !strings.Contains(err.Error(), "model not found") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestMissingKey(t *testing.T) {
+	for _, e := range []Engine{GoogleCloud{}, Gemini{}} {
+		_, err := e.Translate(context.Background(), Request{Text: "hi", Target: "zh-TW"}, Context{})
+		if !errors.Is(err, ErrMissingAPIKey) {
+			t.Errorf("%s: got %v", e.ID(), err)
+		}
+	}
+}
+
+func TestRegistry(t *testing.T) {
+	r := NewRegistry()
+	if _, ok := r.Get("gemini"); !ok {
+		t.Fatal("gemini missing")
+	}
+	if _, ok := r.Get("google"); ok {
+		t.Fatal("removed engine must not exist")
+	}
+	list := r.List()
+	if len(list) != 2 || list[0].ID != "google-cloud" || !list[0].RequiresKey {
+		t.Fatalf("got %+v", list)
+	}
+}

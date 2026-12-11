@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Go / Wails
+bin/
+*.syso
+build/windows/info.gen.json

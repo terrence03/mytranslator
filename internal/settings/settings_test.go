@@ -1,0 +1,64 @@
+package settings
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"mytranslator/internal/engine"
+	"mytranslator/internal/store"
+)
+
+func useTempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	orig := store.Dir
+	store.Dir = func() (string, error) { return dir, nil }
+	t.Cleanup(func() { store.Dir = orig })
+	return dir
+}
+
+func TestLoadDefaultsWhenMissing(t *testing.T) {
+	useTempDir(t)
+	if got := Load().Get(); got != Default() {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestMissingFieldsKeepDefaults(t *testing.T) {
+	dir := useTempDir(t)
+	os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"settings":{"targetLang":"ja"}}`), 0o644)
+	got := Load().Get()
+	if got.TargetLang != "ja" || !got.HotkeyEnabled || got.GoogleCloudMonthlyCharLimit != 500_000 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestMigratesLegacyValues(t *testing.T) {
+	dir := useTempDir(t)
+	os.WriteFile(filepath.Join(dir, "settings.json"),
+		[]byte(`{"settings":{"defaultEngine":"google","geminiModel":"gemini-2.5-flash"}}`), 0o644)
+	got := Load().Get()
+	if got.DefaultEngine != "google-cloud" || got.GeminiModel != engine.DefaultGeminiModel {
+		t.Fatalf("got %+v", got)
+	}
+	os.WriteFile(filepath.Join(dir, "settings.json"),
+		[]byte(`{"settings":{"geminiModel":"gemma-4-31b-it"}}`), 0o644)
+	if got := Load().Get(); got.GeminiModel != engine.DefaultGeminiModel {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestSetPersists(t *testing.T) {
+	useTempDir(t)
+	st := Load()
+	s := st.Get()
+	s.Theme = "dark"
+	s.GeminiDailyRequestLimit = 500
+	if err := st.Set(s); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load().Get(); got.Theme != "dark" || got.GeminiDailyRequestLimit != 500 {
+		t.Fatalf("got %+v", got)
+	}
+}

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { api, type EngineInfo } from "../../lib/api";
+import { Events } from "@wailsio/runtime";
+import { api, errorMessage, type EngineInfo } from "../../lib/api";
 import { langName } from "../../lib/languages";
 import { applyTheme } from "../../lib/theme";
 
@@ -41,7 +40,7 @@ export default function Popup() {
       } catch (e) {
         if (seq !== requestSeq.current) return;
         setResult("");
-        setError(String(e));
+        setError(errorMessage(e));
       } finally {
         if (seq === requestSeq.current) setLoading(false);
       }
@@ -56,8 +55,8 @@ export default function Popup() {
       .then((s) => applyTheme(s.theme))
       .catch(console.error);
 
-    const unlisten = listen<string>("translate-request", async (event) => {
-      const text = event.payload;
+    const unlisten = Events.On("translate-request", async (event) => {
+      const text = event.data;
       window.clearTimeout(editDebounce.current);
       setSourceText(text);
       // 每次觸發都重讀設定，讓設定頁的變更即時生效
@@ -76,17 +75,16 @@ export default function Popup() {
       runTranslate(text, engine, targetLang);
     });
 
-    return () => {
-      unlisten.then((fn) => fn());
-    };
+    return unlisten;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 視窗保留到使用者按 Esc 或 ✕ 才關閉，失焦不自動隱藏
+  // popup 不搶焦點：Esc 由後端在 popup 顯示期間暫時註冊的熱鍵處理；
+  // 使用者點進 popup（例如編輯原文）後焦點在這裡，這個監聽也能收起。
+  // 點擊 popup 外或切換到其他視窗時由後端收起。
   useEffect(() => {
-    const win = getCurrentWindow();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") void win.hide();
+      if (e.key === "Escape") void api.hidePopup();
     };
     window.addEventListener("keydown", onKey);
     return () => {
@@ -153,11 +151,9 @@ export default function Popup() {
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-xl border border-zinc-300 bg-white text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100">
       <header
-        data-tauri-drag-region
-        className="flex items-center gap-2 border-b border-zinc-200 px-3 py-2 dark:border-zinc-800"
+        className="drag-region flex items-center gap-2 border-b border-zinc-200 px-3 py-2 dark:border-zinc-800"
       >
         <span
-          data-tauri-drag-region
           className="text-xs text-zinc-500 dark:text-zinc-400"
         >
           {langName(detected)} → {langName(target)}
@@ -181,7 +177,7 @@ export default function Popup() {
           {copied ? "已複製 ✓" : "複製"}
         </button>
         <button
-          onClick={() => void getCurrentWindow().hide()}
+          onClick={() => void api.hidePopup()}
           className="rounded-md px-1.5 py-0.5 text-xs text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
           aria-label="關閉"
         >

@@ -7,16 +7,11 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-22.04
+    # 只發佈 Windows 版，但 Go 交叉編譯不需要 Windows runner：
+    # 在 Linux 跑純邏輯單元測試，並對 Windows 目標做 vet 與編譯
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Install Linux dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
-            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
-            libdbus-1-dev libx11-dev libxi-dev libxtst-dev
 
       - uses: pnpm/action-setup@v6
 
@@ -25,23 +20,31 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: swatinem/rust-cache@v2
+      - uses: actions/setup-go@v7
         with:
-          workspaces: src-tauri
+          go-version-file: go.mod
+
+      - name: Install wails3 CLI
+        run: CGO_ENABLED=0 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 
       - run: pnpm install
 
       - name: Frontend typecheck and build
         run: pnpm build
 
-      - name: Rust tests
-        working-directory: src-tauri
-        run: cargo test
+      - name: Bindings are up to date
+        run: |
+          GOOS=windows wails3 generate bindings -clean=true -ts -i -d bindings .
+          git diff --exit-code -- bindings
 
-      - name: Rust warnings check
-        working-directory: src-tauri
-        run: cargo check
+      - name: Go unit tests
+        run: CGO_ENABLED=0 go test -tags purego ./...
+
+      - name: Go vet and build (Windows)
         env:
-          RUSTFLAGS: -D warnings
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: |
+          go vet ./...
+          go build -tags production -o /dev/null .

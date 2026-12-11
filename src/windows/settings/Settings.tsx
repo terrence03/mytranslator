@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { Browser } from "@wailsio/runtime";
 import {
   api,
+  errorMessage,
   type AppSettings,
   type EngineInfo,
   type EngineUsage,
@@ -22,8 +23,7 @@ const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
   { value: "system", label: "系統" },
 ];
 
-const IS_MAC = navigator.userAgent.includes("Mac");
-const HOTKEY_LABEL = IS_MAC ? "Cmd+C+C" : "Ctrl+C+C";
+const HOTKEY_LABEL = "Ctrl+C+C";
 
 type KeyStatus =
   | { kind: "idle" }
@@ -70,7 +70,7 @@ export default function Settings() {
           : { kind: "up-to-date" },
       );
     } catch (e) {
-      setUpdateCheck({ kind: "err", msg: String(e) });
+      setUpdateCheck({ kind: "err", msg: errorMessage(e) });
     }
   };
 
@@ -135,17 +135,16 @@ export default function Settings() {
             checked={settings.hotkeyEnabled}
             onChange={(v) => update({ hotkeyEnabled: v })}
           />
-          {hotkeyStatus && !hotkeyStatus.ok && (
+          {hotkeyStatus && (!hotkeyStatus.ok || !hotkeyStatus.fallbackOk) && (
             <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800 dark:border-amber-600/50 dark:bg-amber-950/40 dark:text-amber-300">
-              {hotkeyStatus.message ?? "鍵盤監聽未能啟動。"}
+              {hotkeyStatus.message ?? "快捷鍵未能啟動。"}
             </div>
           )}
-          {IS_MAC && (
-            <p className="text-xs text-zinc-500">
-              macOS 需要在「系統設定 → 隱私權與安全性 → 輔助使用」中允許
-              MyTranslator 監聽鍵盤事件，授權後需重新啟動本程式。
-            </p>
-          )}
+          <p className="text-xs text-zinc-500">
+            也可以先複製文字，再按 {hotkeyStatus?.fallbackLabel ?? "Ctrl+Alt+T"}{" "}
+            翻譯剪貼簿內容。翻譯視窗不會搶走焦點，可繼續在原本的程式操作；按
+            Esc、點擊視窗外或切換到其他視窗即收起。
+          </p>
         </Section>
 
         <Section title="Gemini AI">
@@ -196,8 +195,7 @@ export default function Settings() {
             的「配額」頁調低每日字元配額，作為不會超額的硬上限。
           </p>
           <p className="text-xs text-zinc-500">
-            所有 API key 都儲存在作業系統憑證庫（Windows 憑證管理員 / macOS
-            鑰匙圈），不會以明文寫入磁碟。
+            所有 API key 都儲存在 Windows 憑證管理員，不會以明文寫入磁碟。
           </p>
         </Section>
 
@@ -257,7 +255,7 @@ export default function Settings() {
             <div className="flex items-center justify-between gap-4 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-600/50 dark:bg-emerald-950/40 dark:text-emerald-300">
               <span>發現新版本 v{updateCheck.latest}</span>
               <button
-                onClick={() => openUrl(updateCheck.url)}
+                onClick={() => void Browser.OpenURL(updateCheck.url)}
                 className="shrink-0 rounded-md border border-emerald-300 px-2 py-1 hover:bg-emerald-100 dark:border-emerald-600/60 dark:hover:bg-emerald-900/40"
               >
                 前往下載
@@ -297,7 +295,7 @@ function ApiKeyField({
         msg: saved ? "已儲存到系統憑證庫" : "已清除 API key",
       });
     } catch (e) {
-      setStatus({ kind: "err", msg: String(e) });
+      setStatus({ kind: "err", msg: errorMessage(e) });
     }
   };
 
@@ -307,7 +305,7 @@ function ApiKeyField({
       await api.validateApiKey(engineId, key);
       setStatus({ kind: "ok", msg: "驗證成功，key 可用 ✓" });
     } catch (e) {
-      setStatus({ kind: "err", msg: String(e) });
+      setStatus({ kind: "err", msg: errorMessage(e) });
     }
   };
 

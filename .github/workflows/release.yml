@@ -62,11 +62,12 @@ jobs:
 
       - run: pnpm install
 
-      - name: Unit tests
-        run: CGO_ENABLED=0 go test -tags purego ./...
-
       - name: Build exe
         run: scripts/run-windows.sh --build
+
+      # 主套件以 go:embed 內嵌 dist/，需在前端建置（Build exe）之後才能測試
+      - name: Unit tests
+        run: CGO_ENABLED=0 go test -tags purego ./...
 
       - name: Build installer
         run: |

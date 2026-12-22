@@ -3,6 +3,7 @@ import { api, type AppSettings, type HotkeyStatus } from "../../lib/api";
 import { TARGET_LANGS } from "../../lib/languages";
 import type { ThemeMode } from "../../lib/theme";
 import { Card, Note, PageTitle, Row, Switch, inputClass } from "../../components/ui";
+import { ThemeColorRow } from "./ThemeColorRow";
 
 const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
   { value: "light", label: "淺色" },
@@ -15,7 +16,7 @@ export function GeneralPage({
   update,
 }: {
   settings: AppSettings;
-  update: (patch: Partial<AppSettings>) => void;
+  update: (patch: Partial<AppSettings>, settling?: boolean) => void;
 }) {
   const [autostart, setAutostart] = useState(false);
   const [hotkey, setHotkey] = useState<HotkeyStatus | null>(null);
@@ -94,6 +95,10 @@ export function GeneralPage({
             ))}
           </div>
         </Row>
+        <ThemeColorRow
+          value={settings.themeColor}
+          onChange={(themeColor, settling) => update({ themeColor }, settling)}
+        />
         <Row label="開機時自動啟動" note="關閉這個視窗後，程式仍在系統匣執行。">
           <Switch label="開機時自動啟動" checked={autostart} onChange={toggleAutostart} />
         </Row>

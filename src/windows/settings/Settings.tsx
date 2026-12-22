@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import {
   api,
@@ -53,6 +53,7 @@ export default function Settings() {
     seq: 0,
   });
   const [onboarding, setOnboarding] = useState(false);
+  const saveTimer = useRef<number | undefined>(undefined);
   const store = useUsage();
 
   const loadAccount = useCallback(
@@ -85,15 +86,19 @@ export default function Settings() {
   );
 
   useEffect(() => {
-    if (settings) applyTheme(settings.theme);
-  }, [settings?.theme]);
+    if (settings) applyTheme(settings.theme, settings.themeColor);
+  }, [settings?.theme, settings?.themeColor]);
 
   if (!settings) return null;
 
-  const update = (patch: Partial<AppSettings>) => {
+  // settling：仍在拖曳滑桿等連續變動，畫面立即更新，停下來才儲存
+  const update = (patch: Partial<AppSettings>, settling = false) => {
     const next = { ...settings, ...patch };
     setSettings(next);
-    api.updateSettings(next).catch(console.error);
+    window.clearTimeout(saveTimer.current);
+    const save = () => void api.updateSettings(next).catch(console.error);
+    if (settling) saveTimer.current = window.setTimeout(save, 250);
+    else save();
   };
 
   if (onboarding) {

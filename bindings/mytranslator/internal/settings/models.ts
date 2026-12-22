@@ -14,6 +14,7 @@ export interface Settings {
      * "light" | "dark" | "system"
      */
     "theme": string;
+    "themeColor": ThemeColor;
 
     /**
      * Cloud Translation API 每月字元上限，0 表示不限制
@@ -39,4 +40,20 @@ export interface Settings {
      * 已完成或略過首次啟動引導
      */
     "onboarded": boolean;
+}
+
+/**
+ * ThemeColor 是介面的主題色。預設色的定義在前端（src/lib/theme.ts）。
+ */
+export interface ThemeColor {
+    /**
+     * 預設色名稱，或 "custom"
+     */
+    "preset": string;
+
+    /**
+     * 自訂色的色相（0–359）與鮮豔度（0–100）
+     */
+    "hue": number;
+    "vividness": number;
 }

@@ -9,6 +9,7 @@ import {
 import { Logo } from "../../components/Logo";
 import { Button, LinkButton, Note, StatusNote, inputClass } from "../../components/ui";
 import { GEMINI } from "../../lib/engines";
+import { accentOf, toneOf } from "../../lib/theme";
 import { ENGINE_DETAILS } from "./engineDetails";
 import { useApiKey } from "./useApiKey";
 
@@ -38,7 +39,11 @@ export function Onboarding({
 
   return (
     <div className="flex h-full bg-surface font-ui text-sm leading-[22px] text-ink [color-scheme:light] dark:[color-scheme:dark] [&_:focus-visible]:outline-2 [&_:focus-visible]:outline-offset-1 [&_:focus-visible]:outline-accent">
-      <aside className="hidden w-[250px] shrink-0 flex-col justify-between gap-10 overflow-hidden bg-[#0b6e63] px-8 py-10 text-white sm:flex">
+      <aside
+        className="hidden w-[250px] shrink-0 flex-col justify-between gap-10 overflow-hidden px-8 py-10 text-white sm:flex"
+        // 深色主題也用淺色主題的深主色，白字才清楚
+        style={{ background: accentOf(toneOf(settings.themeColor), false).accent }}
+      >
         <div>
           <Logo className="-ml-1.5 size-[104px]" strokeWidth={8} />
           <p className="mt-5 text-[22px] leading-[34px] font-bold">
@@ -52,7 +57,7 @@ export function Onboarding({
             <li
               key={name}
               aria-current={i === step ? "step" : undefined}
-              className={`flex gap-3 ${i === step ? "font-bold" : "text-[#cfe6e1]"}`}
+              className={`flex gap-3 ${i === step ? "font-bold" : "text-white/80"}`}
             >
               <span className="w-3.5 tabular-nums">{i < step ? "✓" : i + 1}</span>
               {name}

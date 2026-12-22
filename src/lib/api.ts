@@ -1,5 +1,5 @@
 import { App } from "../../bindings/mytranslator";
-import type { ThemeMode } from "./theme";
+import type { ThemeColor, ThemeMode } from "./theme";
 
 export interface TranslateResponse {
   text: string;
@@ -85,6 +85,7 @@ export interface AppSettings {
   hotkeyEnabled: boolean;
   geminiModel: string;
   theme: ThemeMode;
+  themeColor: ThemeColor;
   /** 0 表示不限制 */
   googleCloudMonthlyCharLimit: number;
   /** 0 表示不限制 */

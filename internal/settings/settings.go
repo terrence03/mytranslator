@@ -16,7 +16,8 @@ type Settings struct {
 	HotkeyEnabled bool   `json:"hotkeyEnabled"`
 	GeminiModel   string `json:"geminiModel"`
 	// "light" | "dark" | "system"
-	Theme string `json:"theme"`
+	Theme      string     `json:"theme"`
+	ThemeColor ThemeColor `json:"themeColor"`
 	// Cloud Translation API 每月字元上限，0 表示不限制
 	GoogleCloudMonthlyCharLimit uint64 `json:"googleCloudMonthlyCharLimit"`
 	// Gemini API 自訂每日請求上限，0 表示不限制
@@ -28,6 +29,17 @@ type Settings struct {
 	// 已完成或略過首次啟動引導
 	Onboarded bool `json:"onboarded"`
 }
+
+// ThemeColor 是介面的主題色。預設色的定義在前端（src/lib/theme.ts）。
+type ThemeColor struct {
+	// 預設色名稱，或 "custom"
+	Preset string `json:"preset"`
+	// 自訂色的色相（0–359）與鮮豔度（0–100）
+	Hue       int `json:"hue"`
+	Vividness int `json:"vividness"`
+}
+
+const defaultThemeColor = "jade"
 
 // 彈窗字體大小的合理範圍
 const (
@@ -44,6 +56,7 @@ func Default() Settings {
 		HotkeyEnabled: true,
 		GeminiModel:   engine.DefaultGeminiModel,
 		Theme:         "system",
+		ThemeColor:    ThemeColor{Preset: defaultThemeColor},
 		// Cloud Translation 每月免費額度
 		GoogleCloudMonthlyCharLimit: 500_000,
 		GeminiDailyRequestLimit:     0,
@@ -90,6 +103,9 @@ func migrate(s *Settings) {
 	}
 	if s.Theme == "" {
 		s.Theme = "system"
+	}
+	if c := s.ThemeColor; c.Preset == "" || c.Hue < 0 || c.Hue > 359 || c.Vividness < 0 || c.Vividness > 100 {
+		s.ThemeColor = ThemeColor{Preset: defaultThemeColor}
 	}
 	if s.PopupFontSize < MinPopupFontSize || s.PopupFontSize > MaxPopupFontSize {
 		s.PopupFontSize = defaultPopupFontSize

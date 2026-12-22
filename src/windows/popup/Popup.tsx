@@ -86,7 +86,7 @@ export default function Popup() {
     void loadEngines();
     api
       .getSettings()
-      .then((s) => applyTheme(s.theme))
+      .then((s) => applyTheme(s.theme, s.themeColor))
       .catch(console.error);
 
     return Events.On("translate-request", async (event) => {
@@ -105,7 +105,7 @@ export default function Popup() {
         engine = s.defaultEngine;
         targetLang = s.targetLang;
         setFontSize(s.popupFontSize);
-        applyTheme(s.theme);
+        applyTheme(s.theme, s.themeColor);
       } catch (e) {
         console.error(e);
       }

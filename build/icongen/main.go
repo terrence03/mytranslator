@@ -2,7 +2,10 @@
 //
 //	go run ./build/icongen
 //
-// 各尺寸分別繪製而非縮放：小尺寸筆畫較粗，並在兩個 C 之間留出間隙。
+// 圖示固定用灰階，不隨主題色變動：檔案總管與釘選捷徑用的是包在執行檔裡的圖示，
+// 執行時無法更換，跟著變色只會不一致。
+//
+// 各尺寸分別繪製而非縮放：小尺寸筆畫較粗。前面的 C 外圍留一圈間隙，像描邊一樣和後面的 C 分開。
 package main
 
 import (
@@ -17,8 +20,8 @@ import (
 )
 
 var (
-	jade    = rgb(0x0B6E63)
-	mint    = rgb(0x7FC4B8)
+	slate   = rgb(0x4B5350)
+	silver  = rgb(0xAEB7B4)
 	white   = rgb(0xFFFFFF)
 	ink     = rgb(0x16201D)
 	gray    = rgb(0x84918C)
@@ -64,7 +67,6 @@ func draw(size int, tile *color.NRGBA, back, front color.NRGBA) *image.NRGBA {
 	if size <= 32 {
 		stroke = 10
 	}
-	gap := tile == nil || size <= 64
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
 	at := func(x, y float64) *color.NRGBA {
 		gx, gy := x*64, y*64
@@ -74,7 +76,7 @@ func draw(size int, tile *color.NRGBA, back, front color.NRGBA) *image.NRGBA {
 		switch {
 		case inC(gx, gy, frontX, stroke):
 			return &front
-		case inC(gx, gy, backX, stroke) && !(gap && inC(gx, gy, frontX, gapStroke)):
+		case inC(gx, gy, backX, stroke) && !inC(gx, gy, frontX, gapStroke):
 			return &back
 		case tile != nil && inTile(x, y):
 			return tile
@@ -144,7 +146,7 @@ func writeICO(path string, sizes []int, tile *color.NRGBA, back, front color.NRG
 func main() {
 	app := []int{16, 20, 24, 32, 40, 48, 64, 128, 256}
 	tray := []int{16, 20, 24, 28, 32, 40, 48}
-	writeICO("build/windows/icon.ico", app, &jade, mint, white)
+	writeICO("build/windows/icon.ico", app, &slate, silver, white)
 	writeICO("build/tray-light.ico", tray, nil, gray, ink) // 淺色工作列
 	writeICO("build/tray-dark.ico", tray, nil, gray, white)
 }

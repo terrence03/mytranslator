@@ -109,7 +109,7 @@ pnpm build                                  # 前端型別檢查 + 建置
 打 tag 時 GitHub Actions 在 Linux 交叉編譯並發佈 Release（tag 需與 `package.json` 版本相同）：
 
 ```bash
-git tag v0.3.0 && git push origin v0.3.0
+git tag v0.4.0 && git push origin v0.4.0
 ```
 
 產物：安裝版（NSIS `*-setup.exe`，每位使用者安裝、免系統管理員權限）與免安裝版（`*-portable.exe`，僅依賴系統 WebView2）。安裝版可直接覆蓋 Tauri 版，設定、用量與 API key 都會沿用。另有 `ci.yml` 在每次 push/PR 跑前端建置、綁定一致性檢查、Go 測試與 Windows 目標的 vet/編譯。

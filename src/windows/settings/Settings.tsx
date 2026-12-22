@@ -45,11 +45,16 @@ export default function Settings() {
   const [autostart, setAutostartState] = useState(false);
   const [hotkeyStatus, setHotkeyStatus] = useState<HotkeyStatus | null>(null);
   const [appVersion, setAppVersion] = useState("");
+  const [account, setAccount] = useState<UsageAccount | null>(null);
   const [updateCheck, setUpdateCheck] = useState<UpdateCheckState>({
     kind: "idle",
   });
 
+  const loadAccount = () =>
+    api.getUsageAccount().then(setAccount).catch(console.error);
+
   useEffect(() => {
+    void loadAccount();
     api.getSettings().then(setSettings).catch(console.error);
     api.listEngines().then(setEngines).catch(console.error);
     api.getAutostart().then(setAutostartState).catch(console.error);
@@ -167,21 +172,29 @@ export default function Settings() {
             建議使用 gemini-3.1-flash-lite：回應最快（約 1
             秒內）、免費層可用；推理模型（gemma-4、gemini-3.5-flash）翻譯前會先思考，速度慢數倍。
           </p>
-          <UsageField
-            engineId="gemini"
-            kind="requests-day"
+          <GeminiUsage
+            model={settings.geminiModel}
+            projectId={settings.geminiProjectId}
+            // 後端已寫入設定，這裡只同步畫面狀態
+            onProjectSaved={(id) =>
+              setSettings((s) => s && { ...s, geminiProjectId: id })
+            }
+            connected={!!account?.projectId}
             limit={settings.geminiDailyRequestLimit}
             onLimitChange={(v) => update({ geminiDailyRequestLimit: v })}
           />
           <p className="text-xs text-zinc-500">
-            可到 Google AI Studio 免費取得 API key。免費層每日請求上限約 500
-            次（以 AI Studio 的 Rate Limit 頁面為準）。
+            可到 Google AI Studio 免費取得 API key。免費層每個模型的每日請求上限約
+            500 次（以 AI Studio 的 Rate Limit 頁面為準）；專案若已綁定帳單則屬付費層，會依
+            token 計費。
           </p>
         </Section>
 
         <Section title="Google Cloud 翻譯">
           <ApiKeyField engineId="google-cloud" placeholder="AIza…" />
           <GoogleCloudUsage
+            account={account}
+            reloadAccount={loadAccount}
             limit={settings.googleCloudMonthlyCharLimit}
             onLimitChange={(v) => update({ googleCloudMonthlyCharLimit: v })}
           />
@@ -361,24 +374,14 @@ function StatusText({ status }: { status: KeyStatus }) {
 
 const nf = new Intl.NumberFormat("en-US");
 
-/** Google Cloud 用量：匯入服務帳號後顯示 Google 端實際值，否則為本機估算 */
-function GoogleCloudUsage({
-  limit,
-  onLimitChange,
-}: {
-  limit: number;
-  onLimitChange: (v: number) => void;
-}) {
-  const [account, setAccount] = useState<UsageAccount | null>(null);
-  const [status, setStatus] = useState<KeyStatus>({ kind: "idle" });
-  const [syncError, setSyncError] = useState<string | null>(null);
-  // 變動時讓 UsageField 重新讀取
+/** 載入時與視窗取得焦點時同步實際用量；version 變動代表用量需重新讀取 */
+function useUsageSync(engineId: string) {
   const [version, setVersion] = useState(0);
-  const fileInput = useRef<HTMLInputElement>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
-  const sync = async () => {
+  const refresh = async () => {
     try {
-      await api.syncUsage();
+      await api.syncUsage(engineId);
       setSyncError(null);
     } catch (e) {
       setSyncError(errorMessage(e));
@@ -386,39 +389,140 @@ function GoogleCloudUsage({
     setVersion((v) => v + 1);
   };
 
-  const loadAccount = () =>
-    api.getUsageAccount().then(setAccount).catch(console.error);
-
   useEffect(() => {
-    void loadAccount();
-    void sync();
-    window.addEventListener("focus", sync);
-    return () => window.removeEventListener("focus", sync);
-  }, []);
+    void refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [engineId]);
+
+  return { version, syncError, refresh };
+}
+
+/** Gemini 用量：填入專案 ID 後以同一個服務帳號查詢 Google 端實際值 */
+function GeminiUsage({
+  model,
+  projectId,
+  onProjectSaved,
+  connected,
+  limit,
+  onLimitChange,
+}: {
+  model: string;
+  projectId: string;
+  onProjectSaved: (id: string) => void;
+  connected: boolean;
+  limit: number;
+  onLimitChange: (v: number) => void;
+}) {
+  const [draft, setDraft] = useState(projectId);
+  const [status, setStatus] = useState<KeyStatus>({ kind: "idle" });
+  const { version, syncError, refresh } = useUsageSync("gemini");
+
+  // 移除或更換服務帳號後立即反映
+  useEffect(() => {
+    void refresh();
+  }, [connected]);
+
+  const save = async () => {
+    const id = draft.trim();
+    setStatus({ kind: "busy", msg: "查詢中…" });
+    try {
+      await api.setGeminiProject(id);
+      onProjectSaved(id);
+      setDraft(id);
+      setStatus({
+        kind: "ok",
+        msg: id ? "查詢成功，已開始同步 ✓" : "已停止同步，改回本機估算",
+      });
+    } catch (e) {
+      setStatus({ kind: "err", msg: errorMessage(e) });
+    }
+    await refresh();
+  };
+
+  return (
+    <>
+      <UsageField
+        engineId="gemini"
+        kind="requests-day"
+        model={model}
+        limit={limit}
+        onLimitChange={onLimitChange}
+        version={version}
+      />
+      <Field label="實際用量同步">
+        <div className="flex min-w-0 gap-2">
+          <input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Gemini 專案 ID"
+            className="selectable w-52 min-w-0 rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm outline-none focus:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-800"
+          />
+          <button
+            onClick={save}
+            disabled={status.kind === "busy" || draft.trim() === projectId}
+            className="shrink-0 rounded-md border border-zinc-300 bg-zinc-100 px-3 py-1.5 text-sm hover:bg-zinc-200 disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700"
+          >
+            儲存
+          </button>
+        </div>
+      </Field>
+      <StatusText status={status} />
+      {syncError && status.kind !== "err" && (
+        <p className="text-xs text-red-600 dark:text-red-400">
+          同步失敗：{syncError}
+        </p>
+      )}
+      {(!projectId || !connected) && (
+        <p className="text-xs text-zinc-500">
+          目前為本機估算。要顯示 Google
+          端的實際用量，請先在下方「Google Cloud
+          翻譯」匯入服務帳號，並在 Gemini API key 所屬的專案啟用 Cloud Monitoring
+          API、授予該服務帳號「Monitoring Viewer」角色，再填入專案 ID（可在 AI
+          Studio 的 API key 頁面查到）。
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Google Cloud 用量：匯入服務帳號後顯示 Google 端實際值，否則為本機估算 */
+function GoogleCloudUsage({
+  account,
+  reloadAccount,
+  limit,
+  onLimitChange,
+}: {
+  account: UsageAccount | null;
+  reloadAccount: () => Promise<void>;
+  limit: number;
+  onLimitChange: (v: number) => void;
+}) {
+  const [status, setStatus] = useState<KeyStatus>({ kind: "idle" });
+  const { version, syncError, refresh } = useUsageSync("google-cloud");
+  const fileInput = useRef<HTMLInputElement>(null);
 
   const importFile = async (file: File) => {
     setStatus({ kind: "busy", msg: "驗證中…" });
     try {
       await api.setUsageAccount(await file.text());
-      setSyncError(null);
       setStatus({ kind: "ok", msg: "已匯入並完成同步，可以刪除下載的 JSON 檔 ✓" });
     } catch (e) {
       setStatus({ kind: "err", msg: errorMessage(e) });
     }
-    await loadAccount();
-    setVersion((v) => v + 1);
+    await reloadAccount();
+    await refresh();
   };
 
   const remove = async () => {
     try {
       await api.removeUsageAccount();
-      setSyncError(null);
       setStatus({ kind: "ok", msg: "已移除，改回本機估算" });
     } catch (e) {
       setStatus({ kind: "err", msg: errorMessage(e) });
     }
-    await loadAccount();
-    setVersion((v) => v + 1);
+    await reloadAccount();
+    await refresh();
   };
 
   const connected = !!account?.projectId;
@@ -491,12 +595,28 @@ function GoogleCloudUsage({
   );
 }
 
+const syncTime = (ms: number) =>
+  new Date(ms).toLocaleString("zh-TW", {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+
+/** 與後端 EngineUsage.requests 相同：Google 端與本機計數取較大者 */
+function modelRequests(usage: EngineUsage, model: string): number {
+  const m = usage.modelAliases?.[model] ?? model;
+  return Math.max(usage.dayModels?.[m] ?? 0, usage.googleDayModels?.[m] ?? 0);
+}
+
 function UsageField({
   engineId,
   kind,
   limit,
   onLimitChange,
   version = 0,
+  model = "",
 }: {
   engineId: string;
   kind: "chars-month" | "requests-day";
@@ -504,6 +624,8 @@ function UsageField({
   onLimitChange: (v: number) => void;
   /** 改變時重新讀取用量 */
   version?: number;
+  /** requests-day：只計算這個模型的請求數 */
+  model?: string;
 }) {
   const [usage, setUsage] = useState<EngineUsage | null>(null);
 
@@ -530,7 +652,13 @@ function UsageField({
     ? 0
     : isChars
       ? Math.max(usage.monthChars, usage.googleMonthChars)
-      : usage.dayRequests;
+      : modelRequests(usage, model);
+  const otherModels =
+    !isChars && usage && usage.daySyncedAt > 0
+      ? Object.entries(usage.googleDayModels ?? {}).filter(
+          ([m, n]) => n > 0 && m !== (usage.modelAliases?.[model] ?? model),
+        )
+      : [];
   const unit = isChars ? "字元" : "次";
   const ratio = limit > 0 ? Math.min(used / limit, 1) : 0;
   const barColor =
@@ -538,7 +666,7 @@ function UsageField({
 
   return (
     <div className="space-y-2">
-      <Field label={isChars ? "本月用量" : "今日請求"}>
+      <Field label={isChars ? "本月用量" : "今日請求（目前模型）"}>
         <div className="flex items-center gap-3">
           <span className="text-sm text-zinc-700 tabular-nums dark:text-zinc-300">
             {nf.format(used)}
@@ -569,13 +697,7 @@ function UsageField({
       {synced && usage.googleMonthChars >= usage.monthChars && (
         <p className="text-xs text-zinc-500">
           Google 端實際用量（含專案內其他來源），
-          {new Date(usage.syncedAt).toLocaleString("zh-TW", {
-            month: "numeric",
-            day: "numeric",
-            hour: "2-digit",
-            minute: "2-digit",
-            hour12: false,
-          })}{" "}
+          {syncTime(usage.syncedAt)}{" "}
           同步。最近幾分鐘以本機計數補上。
         </p>
       )}
@@ -586,9 +708,20 @@ function UsageField({
           屬於同一個專案；若本月換過 API key，可按「歸零」清除舊計數。
         </p>
       )}
+      {!isChars && usage && usage.daySyncedAt > 0 && (
+        <p className="text-xs text-zinc-500">
+          Google 端實際用量（含專案內其他來源），{syncTime(usage.daySyncedAt)}{" "}
+          同步；每日於太平洋時間零時重新計算。整個專案本月共{" "}
+          {nf.format(usage.googleMonthTokens)} tokens。
+          {otherModels.length > 0 &&
+            `今日其他模型：${otherModels
+              .map(([m, n]) => `${m} ${nf.format(n)} 次`)
+              .join("、")}。`}
+        </p>
+      )}
       {!isChars && usage && usage.monthTokens > 0 && (
         <p className="text-xs text-zinc-500">
-          本月累計 {nf.format(usage.monthTokens)} tokens
+          本機本月累計 {nf.format(usage.monthTokens)} tokens
         </p>
       )}
       <Field label={isChars ? "每月上限（字元）" : "每日請求上限"}>

@@ -94,6 +94,13 @@ export function SetAutostart(enabled: boolean): $CancellablePromise<void> {
 }
 
 /**
+ * SetGeminiProject 查詢成功才把專案寫入設定；空字串表示停止同步。
+ */
+export function SetGeminiProject(projectID: string): $CancellablePromise<void> {
+    return $Call.ByID(3745272857, projectID);
+}
+
+/**
  * SetUsageAccount 匯入服務帳號金鑰 JSON，並立即同步一次驗證可用。
  */
 export function SetUsageAccount(keyJSON: string): $CancellablePromise<void> {
@@ -101,10 +108,10 @@ export function SetUsageAccount(keyJSON: string): $CancellablePromise<void> {
 }
 
 /**
- * SyncUsage 與 Google 同步實際用量；未匯入服務帳號時不做事。
+ * SyncUsage 與 Google 同步引擎的實際用量；未設定時不做事。
  */
-export function SyncUsage(): $CancellablePromise<void> {
-    return $Call.ByID(3243720541);
+export function SyncUsage(engineID: string): $CancellablePromise<void> {
+    return $Call.ByID(3243720541, engineID);
 }
 
 export function Translate(engineID: string, text: string, target: string): $CancellablePromise<$models.TranslateResponse> {

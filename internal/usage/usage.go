@@ -9,6 +9,7 @@ package usage
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,11 +38,46 @@ type EngineUsage struct {
 	GoogleMonthChars uint64 `json:"googleMonthChars"`
 	// 上次與 Google 同步的時間（Unix 毫秒），0 表示本月尚未同步
 	SyncedAt int64 `json:"syncedAt"`
+
+	// 以下供 Gemini 使用：每日請求額度依模型分開計算。
+	// 今日各模型的本機請求數
+	DayModels map[string]uint64 `json:"dayModels"`
+	// 今日各模型在 Google 端的請求數，組成方式同 GoogleMonthChars
+	GoogleDayModels map[string]uint64 `json:"googleDayModels"`
+	// 上次與 Google 同步今日請求數的時間（Unix 毫秒），0 表示今日尚未同步
+	DaySyncedAt int64 `json:"daySyncedAt"`
+	// Google 端整個專案的本月 token 數（輸入＋輸出），截至上次同步
+	GoogleMonthTokens uint64 `json:"googleMonthTokens"`
+	// 模型別名（如 gemini-flash-lite-latest）對應的實際模型，Google 端以後者計數
+	ModelAliases map[string]string `json:"modelAliases"`
+}
+
+// Sent 是一次翻譯消耗的用量。
+type Sent struct {
+	Chars, Tokens, Requests uint64
+	// 設定的模型名稱，以及回應中的實際模型（可為空）；非 LLM 引擎留空
+	Model, ResolvedModel string
 }
 
 // chars 是用來比對上限的本月字元數。實際值理應不小於本機計數；若較小
 // （例如服務帳號屬於別的專案），取較大者以免上限失效。
 func (u EngineUsage) chars() uint64 { return max(u.MonthChars, u.GoogleMonthChars) }
+
+// requests 是用來比對上限的今日請求數；model 為空時是所有模型的本機合計。
+func (u EngineUsage) requests(model string) uint64 {
+	if model == "" {
+		return u.DayRequests
+	}
+	model = u.resolve(model)
+	return max(u.DayModels[model], u.GoogleDayModels[model])
+}
+
+func (u EngineUsage) resolve(model string) string {
+	if m := u.ModelAliases[model]; m != "" {
+		return m
+	}
+	return model
+}
 
 // roll 跨月／跨日時把對應的計數歸零。
 func (u *EngineUsage) roll(p Period) {
@@ -51,20 +87,47 @@ func (u *EngineUsage) roll(p Period) {
 		u.MonthTokens = 0
 		u.GoogleMonthChars = 0
 		u.SyncedAt = 0
+		u.GoogleMonthTokens = 0
 	}
 	if u.Day != p.Day {
 		u.Day = p.Day
 		u.DayRequests = 0
+		u.DayModels = nil
+		u.GoogleDayModels = nil
+		u.DaySyncedAt = 0
 	}
 }
 
-func (u *EngineUsage) add(chars, tokens uint64) {
-	u.MonthChars += chars
-	u.MonthTokens += tokens
+// add 累加一次用量，回傳計數所屬的模型名稱。
+func (u *EngineUsage) add(s Sent) string {
+	u.MonthChars += s.Chars
+	u.MonthTokens += s.Tokens
 	if u.SyncedAt > 0 {
-		u.GoogleMonthChars += chars
+		u.GoogleMonthChars += s.Chars
 	}
-	u.DayRequests++
+	u.DayRequests += s.Requests
+	if s.Model == "" {
+		return ""
+	}
+	// 只有「-latest」是會指向其他模型的別名；其餘名稱以設定值為準
+	if strings.HasSuffix(s.Model, "-latest") && s.ResolvedModel != "" {
+		if u.ModelAliases == nil {
+			u.ModelAliases = map[string]string{}
+		}
+		u.ModelAliases[s.Model] = s.ResolvedModel
+	}
+	model := u.resolve(s.Model)
+	if u.DayModels == nil {
+		u.DayModels = map[string]uint64{}
+	}
+	u.DayModels[model] += s.Requests
+	if u.DaySyncedAt > 0 {
+		if u.GoogleDayModels == nil {
+			u.GoogleDayModels = map[string]uint64{}
+		}
+		u.GoogleDayModels[model] += s.Requests
+	}
+	return model
 }
 
 // Period 是太平洋時間的日與月。
@@ -91,11 +154,22 @@ func pacificOffsetHours(now time.Time) int {
 	return -8
 }
 
+// DayStart 回傳 now 所屬的太平洋時間當日零時。
+func DayStart(now time.Time) time.Time {
+	local := now.UTC().Add(time.Duration(pacificOffsetHours(now)) * time.Hour)
+	return pacificMidnight(local.Year(), local.Month(), local.Day())
+}
+
+// pacificMidnight 零時的時差：換季在凌晨 2 點，所以 UTC 08:00 必與當日零時同一時差
+func pacificMidnight(y int, m time.Month, d int) time.Time {
+	t := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	return t.Add(-time.Duration(pacificOffsetHours(t.Add(8*time.Hour))) * time.Hour)
+}
+
 // MonthStart 回傳 now 所屬的太平洋時間月份的起點。
 func MonthStart(now time.Time) time.Time {
 	local := now.UTC().Add(time.Duration(pacificOffsetHours(now)) * time.Hour)
-	first := time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, time.UTC)
-	return first.Add(-time.Duration(pacificOffsetHours(first.Add(8*time.Hour))) * time.Hour)
+	return pacificMidnight(local.Year(), local.Month(), 1)
 }
 
 func nthSunday(year int, month time.Month, n int) time.Time {
@@ -110,13 +184,15 @@ type LimitKind int
 const (
 	// MonthlyChars：Cloud Translation 按字元計費，免費額度以月計
 	MonthlyChars LimitKind = iota
-	// DailyRequests：Gemini 免費層以每日請求數（RPD）限流
+	// DailyRequests：Gemini 免費層以每個模型的每日請求數（RPD）限流
 	DailyRequests
 )
 
 type Limit struct {
 	Kind LimitKind
 	Max  uint64
+	// DailyRequests 適用的模型
+	Model string
 }
 
 // LimitFor 回傳引擎的上限；0 或未知引擎表示不限制。
@@ -124,9 +200,9 @@ func LimitFor(engineID string, s settings.Settings) (Limit, bool) {
 	var l Limit
 	switch engineID {
 	case "google-cloud":
-		l = Limit{MonthlyChars, s.GoogleCloudMonthlyCharLimit}
+		l = Limit{Kind: MonthlyChars, Max: s.GoogleCloudMonthlyCharLimit}
 	case "gemini":
-		l = Limit{DailyRequests, s.GeminiDailyRequestLimit}
+		l = Limit{Kind: DailyRequests, Max: s.GeminiDailyRequestLimit, Model: s.GeminiModel}
 	default:
 		return Limit{}, false
 	}
@@ -140,10 +216,10 @@ func Check(u EngineUsage, l Limit, chars uint64, engineName string) error {
 		return fmt.Errorf("%s 已達本月用量上限（已用 %s / %s 字元，本次需 %s 字元）。"+
 			"可到設定頁調整上限，或切換其他引擎。",
 			engineName, fmtNum(u.chars()), fmtNum(l.Max), fmtNum(chars))
-	case l.Kind == DailyRequests && u.DayRequests >= l.Max:
+	case l.Kind == DailyRequests && u.requests(l.Model) >= l.Max:
 		return fmt.Errorf("%s 已達今日請求上限（%s / %s 次）。"+
 			"可到設定頁調整上限，或切換其他引擎。",
-			engineName, fmtNum(u.DayRequests), fmtNum(l.Max))
+			engineName, fmtNum(u.requests(l.Model)), fmtNum(l.Max))
 	}
 	return nil
 }
@@ -152,7 +228,7 @@ func Check(u EngineUsage, l Limit, chars uint64, engineName string) error {
 func Warning(u EngineUsage, l Limit, engineName string) string {
 	used, unit, period := u.chars(), "字元", "本月"
 	if l.Kind == DailyRequests {
-		used, unit, period = u.DayRequests, "次", "今日"
+		used, unit, period = u.requests(l.Model), "次", "今日"
 	}
 	ratio := float64(used) / float64(l.Max)
 	if ratio < warnRatio {
@@ -189,8 +265,9 @@ var now = time.Now
 var recent = map[string][]event{}
 
 type event struct {
-	at    time.Time
-	chars uint64
+	at              time.Time
+	chars, requests uint64
+	model           string
 }
 
 // recentKeep 需大於 googleusage.Lag 加上查詢耗時
@@ -222,23 +299,23 @@ func CheckLimit(engineID, engineName string, s settings.Settings, chars uint64) 
 	return Check(Get(engineID), l, chars, engineName)
 }
 
-// Record 記錄一次成功的請求，回傳接近上限的提醒（若有）。
+// Record 記錄一次翻譯消耗的用量，回傳接近上限的提醒（若有）。
 // 用量是估算用途，寫入失敗不影響翻譯本身。
-func Record(engineID, engineName string, s settings.Settings, chars, tokens uint64) string {
+func Record(engineID, engineName string, s settings.Settings, sent Sent) string {
 	mu.Lock()
 	defer mu.Unlock()
 	all := loadAll()
 	u := all[engineID]
 	t := now()
 	u.roll(PeriodAt(t))
-	u.add(chars, tokens)
+	model := u.add(sent)
 	keep := recent[engineID][:0]
 	for _, e := range recent[engineID] {
 		if t.Sub(e.at) < recentKeep {
 			keep = append(keep, e)
 		}
 	}
-	recent[engineID] = append(keep, event{t, chars})
+	recent[engineID] = append(keep, event{t, sent.Chars, sent.Requests, model})
 	all[engineID] = u
 	_ = file.Save(all)
 	if l, ok := LimitFor(engineID, s); ok {
@@ -271,6 +348,34 @@ func ApplyGoogle(engineID string, chars uint64, until time.Time) error {
 	return file.Save(all)
 }
 
+// ApplyGoogleRequests 併入 Google 端今日各模型的請求數（今日零時到 until 為止，
+// 之後的部分用本機記錄補上）與本月 token 數。until 與現在不同日時略過。
+func ApplyGoogleRequests(engineID string, models map[string]uint64, monthTokens uint64, until time.Time) error {
+	mu.Lock()
+	defer mu.Unlock()
+	t := now()
+	p := PeriodAt(t)
+	if PeriodAt(until).Day != p.Day {
+		return nil
+	}
+	all := loadAll()
+	u := all[engineID]
+	u.roll(p)
+	u.GoogleDayModels = map[string]uint64{}
+	for m, n := range models {
+		u.GoogleDayModels[m] = n
+	}
+	for _, e := range recent[engineID] {
+		if !e.at.Before(until) && e.model != "" {
+			u.GoogleDayModels[e.model] += e.requests
+		}
+	}
+	u.GoogleMonthTokens = monthTokens
+	u.DaySyncedAt = t.UnixMilli()
+	all[engineID] = u
+	return file.Save(all)
+}
+
 // ClearGoogle 移除同步到的實際值，回到只用本機估算。
 func ClearGoogle(engineID string) {
 	mu.Lock()
@@ -279,6 +384,9 @@ func ClearGoogle(engineID string) {
 	u := all[engineID]
 	u.GoogleMonthChars = 0
 	u.SyncedAt = 0
+	u.GoogleDayModels = nil
+	u.DaySyncedAt = 0
+	u.GoogleMonthTokens = 0
 	all[engineID] = u
 	_ = file.Save(all)
 }
@@ -289,6 +397,7 @@ func Reset(engineID string) {
 	defer mu.Unlock()
 	all := loadAll()
 	u := all[engineID]
-	all[engineID] = EngineUsage{Month: u.Month, GoogleMonthChars: u.GoogleMonthChars, SyncedAt: u.SyncedAt}
+	u.MonthChars, u.MonthTokens, u.DayRequests, u.DayModels = 0, 0, 0, nil
+	all[engineID] = u
 	_ = file.Save(all)
 }

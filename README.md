@@ -10,11 +10,11 @@ Windows 桌面翻譯工具。在任何應用中選取文字後快速按兩次 `C
 - **可插拔翻譯引擎**：
   - Google Cloud 翻譯（官方 Cloud Translation API，自備 API key；每月前 50 萬字元免費，需在綁定帳單的 GCP 專案啟用 Cloud Translation API）
   - Gemini AI（自備 API key，可於 [Google AI Studio](https://aistudio.google.com/apikey) 免費取得）
-- 用量顯示與上限（Google Cloud 每月字元、Gemini 每日請求）：預設為本機估算；Google Cloud 翻譯可匯入服務帳號改為顯示 Google 端的實際用量
+- 用量顯示與上限（Google Cloud 每月字元、Gemini 每日請求）：預設為本機估算；匯入服務帳號後改為顯示 Google 端的實際用量
 - API key 與服務帳號金鑰儲存於 Windows 憑證管理員
 - 常駐系統匣、單一實例、可設定開機自啟
 
-## 顯示 Google Cloud 翻譯的實際用量（選用）
+## 顯示 Google 端的實際用量（選用）
 
 API key 無法查詢用量，需要另外提供服務帳號：
 
@@ -22,7 +22,9 @@ API key 無法查詢用量，需要另外提供服務帳號：
 2. 建立服務帳號，只授予「Monitoring Viewer」（`roles/monitoring.viewer`）角色
 3. 為它建立 JSON 金鑰，在設定頁「Google Cloud 翻譯 → 匯入服務帳號 JSON」選取該檔案；匯入成功後可刪除下載的檔案
 
-之後每 15 分鐘及開啟設定頁時同步，涵蓋整個專案（所有電腦與 API key）。Google 的指標約有 5 分鐘延遲，這段期間以本機計數補上。每月上限也會依實際用量判斷。
+Gemini 使用同一個服務帳號：在 Gemini API key 所屬的專案（可在 [AI Studio](https://aistudio.google.com/apikey) 查到）同樣啟用 Cloud Monitoring API，並在 IAM 授予該服務帳號「Monitoring Viewer」，再到設定頁「Gemini AI → 實際用量同步」填入專案 ID。
+
+之後每 15 分鐘及開啟設定頁時同步，涵蓋整個專案（所有電腦與 API key）。Google 的指標約有 5 分鐘延遲，這段期間以本機計數補上。上限也會依實際用量判斷；Gemini 的每日請求依模型分開計算。
 
 ## 技術棧
 

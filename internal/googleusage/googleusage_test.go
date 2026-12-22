@@ -65,11 +65,14 @@ func TestTranslateChars(t *testing.T) {
 		}
 		if !strings.Contains(q.Get("filter"), `quota_metric="translate.googleapis.com/default"`) ||
 			q.Get("interval.startTime") != "2026-12-01T08:00:00Z" ||
-			q.Get("interval.endTime") != "2026-12-01T09:00:00Z" ||
-			q.Get("aggregation.alignmentPeriod") != "3600s" {
+			q.Get("interval.endTime") != "2026-12-01T09:00:00Z" {
 			t.Errorf("bad query %v", q)
 		}
-		w.Write([]byte(`{"timeSeries":[{"points":[{"value":{"int64Value":"30000"}},{"value":{"int64Value":"7377"}}]}]}`))
+		if q.Get("pageToken") == "" {
+			w.Write([]byte(`{"timeSeries":[{"points":[{"value":{"int64Value":"30000"}},{"value":{"int64Value":"7000"}}]}],"nextPageToken":"p2"}`))
+			return
+		}
+		w.Write([]byte(`{"timeSeries":[{"points":[{"value":{"int64Value":"377"}}]}]}`))
 	})
 	c, err := Parse(raw)
 	if err != nil {
@@ -88,8 +91,39 @@ func TestTranslateChars(t *testing.T) {
 }
 
 func TestNoSeriesMeansZero(t *testing.T) {
-	if n, err := sumPoints([]byte(`{}`)); err != nil || n != 0 {
-		t.Fatalf("got %d, %v", n, err)
+	m := seriesSums{}
+	if next, err := m.add([]byte(`{}`)); err != nil || next != "" || total(m.byModel()) != 0 {
+		t.Fatalf("got %v, %v", m, err)
+	}
+}
+
+func TestGeminiRequestsAcrossTiersWithoutDoubleCounting(t *testing.T) {
+	raw, _ := testKeyJSON(t)
+	serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			w.Write([]byte(`{"access_token":"tok","expires_in":3600}`))
+			return
+		}
+		if r.URL.Path != "/v3/projects/gemini-project/timeSeries" {
+			t.Errorf("wrong project: %s", r.URL.Path)
+		}
+		series := func(model, limit, n string) string {
+			return `{"metric":{"labels":{"model":"` + model + `","limit_name":"` + limit + `"}},"points":[{"value":{"int64Value":"` + n + `"}}]}`
+		}
+		switch f := r.URL.Query().Get("filter"); {
+		case strings.Contains(f, "generate_content_free_tier_requests"):
+			// 同一批請求依每分鐘與每日上限各列一次
+			w.Write([]byte(`{"timeSeries":[` + series("a", "PerMinute", "4") + "," + series("a", "PerDay", "4") + `]}`))
+		case strings.Contains(f, "generate_requests_per_model"):
+			w.Write([]byte(`{"timeSeries":[` + series("a", "PerMinute", "1") + "," + series("b", "PerMinute", "6") + `]}`))
+		default:
+			w.Write([]byte(`{}`))
+		}
+	})
+	c, _ := Parse(raw)
+	m, err := c.GeminiRequests(context.Background(), "gemini-project", time.Unix(0, 0), time.Unix(3600, 0))
+	if err != nil || len(m) != 2 || m["a"] != 5 || m["b"] != 6 {
+		t.Fatalf("got %v, %v", m, err)
 	}
 }
 
@@ -105,7 +139,7 @@ func TestErrorsAreActionable(t *testing.T) {
 	}
 	for _, c := range cases {
 		body, _ := json.Marshal(map[string]any{"error": map[string]string{"message": c.msg}})
-		if err := monitoringError(c.status, body); !strings.Contains(err.Error(), c.want) {
+		if err := monitoringError("p", c.status, body); !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%q: got %v", c.msg, err)
 		}
 	}

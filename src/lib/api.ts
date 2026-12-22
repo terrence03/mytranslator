@@ -19,6 +19,15 @@ export interface EngineUsage {
   googleMonthChars: number;
   /** 上次與 Google 同步的時間（Unix 毫秒），0 表示本月尚未同步 */
   syncedAt: number;
+  /** 今日各模型的請求數：本機計數／Google 端 */
+  dayModels: Record<string, number> | null;
+  googleDayModels: Record<string, number> | null;
+  /** 上次與 Google 同步今日請求數的時間（Unix 毫秒），0 表示今日尚未同步 */
+  daySyncedAt: number;
+  /** Google 端整個專案的本月 token 數（輸入＋輸出） */
+  googleMonthTokens: number;
+  /** 模型別名對應的實際模型 */
+  modelAliases: Record<string, string> | null;
 }
 
 /** 查詢實際用量的服務帳號；未匯入時欄位為空字串 */
@@ -43,6 +52,8 @@ export interface AppSettings {
   googleCloudMonthlyCharLimit: number;
   /** 0 表示不限制 */
   geminiDailyRequestLimit: number;
+  /** 查詢 Gemini 實際用量的專案，空字串表示不查詢 */
+  geminiProjectId: string;
 }
 
 export interface HotkeyStatus {
@@ -77,11 +88,12 @@ export const api = {
   validateApiKey: (engineId: string, key: string) =>
     App.ValidateAPIKey(engineId, key),
   getUsage: (engineId: string) =>
-    App.GetUsage(engineId) as Promise<EngineUsage>,
+    App.GetUsage(engineId) as Promise<unknown> as Promise<EngineUsage>,
   resetUsage: (engineId: string) => App.ResetUsage(engineId),
-  syncUsage: () => App.SyncUsage(),
+  syncUsage: (engineId: string) => App.SyncUsage(engineId),
   getUsageAccount: () => App.GetUsageAccount() as Promise<UsageAccount>,
   setUsageAccount: (keyJson: string) => App.SetUsageAccount(keyJson),
+  setGeminiProject: (projectId: string) => App.SetGeminiProject(projectId),
   removeUsageAccount: () => App.RemoveUsageAccount(),
   hotkeyStatus: () => App.HotkeyStatus() as Promise<HotkeyStatus>,
   copyText: (text: string) => App.CopyText(text),

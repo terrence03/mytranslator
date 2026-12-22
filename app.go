@@ -70,7 +70,7 @@ func NewApp(st *settings.Store) *App {
 
 // start 啟動剪貼簿監看與備用快捷鍵，在 app 啟動後呼叫。
 func (a *App) start() {
-	go a.usageSync.run()
+	go a.usageSync.run(a.settings.Get)
 
 	src, err := trigger.NewPlatformSource()
 	if err != nil {
@@ -140,6 +140,7 @@ func (a *App) Translate(ctx context.Context, engineID, text, target string) (Tra
 	res, err := e.Translate(ctx,
 		engine.Request{Text: text, Source: "auto", Target: target},
 		engine.Context{APIKey: secret.Get(engineID), Model: s.GeminiModel})
+	w := a.recordUsage(e, s, chars, res, err)
 	if err != nil {
 		return TranslateResponse{}, err
 	}
@@ -147,7 +148,7 @@ func (a *App) Translate(ctx context.Context, engineID, text, target string) (Tra
 	if res.DetectedSource != "" {
 		out.DetectedSource = &res.DetectedSource
 	}
-	if w := usage.Record(engineID, e.Name(), s, chars, res.Tokens); w != "" {
+	if w != "" {
 		out.UsageWarning = &w
 	}
 	return out, nil
@@ -184,11 +185,24 @@ func (a *App) ValidateAPIKey(ctx context.Context, engineID, key string) error {
 	}
 	req := engine.Request{Text: "hi", Source: "auto", Target: s.TargetLang}
 	res, err := e.Translate(ctx, req, engine.Context{APIKey: key, Model: s.GeminiModel})
-	if err != nil {
-		return err
+	a.recordUsage(e, s, uint64(utf8.RuneCountInString(req.Text)), res, err)
+	return err
+}
+
+// recordUsage 記錄一次翻譯的用量，回傳接近上限的提醒。
+// 失敗的請求只在引擎回報仍計入額度時記錄請求數。
+func (a *App) recordUsage(e engine.Engine, s settings.Settings, chars uint64, res engine.Response, err error) string {
+	sent := usage.Sent{Requests: res.Requests}
+	if err == nil {
+		sent.Chars, sent.Tokens = chars, res.Tokens
+		sent.Requests = max(res.Requests, 1)
+	} else if res.Requests == 0 {
+		return ""
 	}
-	usage.Record(engineID, e.Name(), s, uint64(utf8.RuneCountInString(req.Text)), res.Tokens)
-	return nil
+	if e.ID() == geminiID {
+		sent.Model, sent.ResolvedModel = s.GeminiModel, res.Model
+	}
+	return usage.Record(e.ID(), e.Name(), s, sent)
 }
 
 func (a *App) GetUsage(engineID string) usage.EngineUsage { return usage.Get(engineID) }

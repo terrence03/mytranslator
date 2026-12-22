@@ -55,7 +55,7 @@ type Account struct {
 	ClientEmail  string `json:"client_email"`
 }
 
-// Client 查詢單一服務帳號所屬專案的用量。
+// Client 以單一服務帳號查詢用量。
 type Client struct {
 	Account Account
 	key     *rsa.PrivateKey
@@ -95,35 +95,95 @@ func (c *Client) Compact() (string, error) {
 	return string(b), err
 }
 
-// TranslateChars 回傳 [start, end) 期間 Cloud Translation 計入的字元數。
+// TranslateChars 回傳服務帳號所屬專案在 [start, end) 期間 Cloud Translation 計入的字元數。
 // 沒有任何資料時回傳 0。
 func (c *Client) TranslateChars(ctx context.Context, start, end time.Time) (uint64, error) {
+	m, err := c.sumByModel(ctx, c.Account.ProjectID, translateCharsFilter, start, end)
+	return total(m), err
+}
+
+// GeminiRequests 回傳 project 在 [start, end) 期間各模型計入額度的請求數。
+func (c *Client) GeminiRequests(ctx context.Context, project string, start, end time.Time) (map[string]uint64, error) {
+	return c.sumMetrics(ctx, project, start, end,
+		"quota/generate_content_free_tier_requests/usage",
+		"quota/generate_content_free_plus_tier_request_count/usage",
+		"quota/generate_requests_per_model/usage") // 付費層
+}
+
+// GeminiTokens 回傳 project 在 [start, end) 期間所有模型的輸入與輸出 token 總數。
+func (c *Client) GeminiTokens(ctx context.Context, project string, start, end time.Time) (uint64, error) {
+	m, err := c.sumMetrics(ctx, project, start, end,
+		"quota/generate_content_free_tier_input_token_count/usage",
+		"quota/generate_content_free_plus_tier_input_token_count/usage",
+		"quota/generate_content_paid_tier_input_token_count/usage",
+		"generate_content_usage_output_token_count")
+	return total(m), err
+}
+
+// sumMetrics 加總多個 Gemini 指標：每個請求只會記在專案當時所屬層級的指標。
+func (c *Client) sumMetrics(ctx context.Context, project string, start, end time.Time, metrics ...string) (map[string]uint64, error) {
+	out := map[string]uint64{}
+	for _, name := range metrics {
+		m, err := c.sumByModel(ctx, project, `metric.type="generativelanguage.googleapis.com/`+name+`"`, start, end)
+		if err != nil {
+			return nil, err
+		}
+		for k, n := range m {
+			out[k] += n
+		}
+	}
+	return out, nil
+}
+
+func total(m map[string]uint64) (sum uint64) {
+	for _, n := range m {
+		sum += n
+	}
+	return sum
+}
+
+// sumByModel 查詢單一指標在期間內的總和，依 model 標籤分組（沒有該標籤的歸在 ""）。
+func (c *Client) sumByModel(ctx context.Context, project, filter string, start, end time.Time) (map[string]uint64, error) {
 	start, end = start.UTC().Truncate(time.Minute), end.UTC().Truncate(time.Minute)
 	if !end.After(start) {
-		return 0, nil
+		return nil, nil
 	}
 	token, err := c.accessToken(ctx)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
+	// 取原始資料自行加總，不用伺服器端的 aggregation：把整個月合併成單一
+	// alignmentPeriod 時，實測會混入 start 之前的用量
 	q := url.Values{
-		"filter":             {translateCharsFilter},
+		"filter":             {filter},
 		"interval.startTime": {start.Format(time.RFC3339)},
 		"interval.endTime":   {end.Format(time.RFC3339)},
-		// 整段期間合併成一個數字，回應小也只算一條 time series
-		"aggregation.alignmentPeriod":    {fmt.Sprintf("%ds", int(end.Sub(start).Seconds()))},
-		"aggregation.perSeriesAligner":   {"ALIGN_SUM"},
-		"aggregation.crossSeriesReducer": {"REDUCE_SUM"},
+		"fields":             {"timeSeries(metric/labels,points/value),nextPageToken"},
 	}
-	u := monitoringURL + "/v3/projects/" + url.PathEscape(c.Account.ProjectID) + "/timeSeries?" + q.Encode()
+	sums := seriesSums{}
+	for {
+		next, err := c.page(ctx, token, project, q, sums)
+		if err != nil {
+			return nil, err
+		}
+		if next == "" {
+			return sums.byModel(), nil
+		}
+		q.Set("pageToken", next)
+	}
+}
+
+// page 讀取一頁結果累加到 sums，回傳下一頁的 token。
+func (c *Client) page(ctx context.Context, token, project string, q url.Values, sums seriesSums) (string, error) {
+	u := monitoringURL + "/v3/projects/" + url.PathEscape(project) + "/timeSeries?" + q.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return 0, err
+		return "", err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	status, body, err := do(req)
 	if err != nil {
-		return 0, err
+		return "", err
 	}
 	if status != http.StatusOK {
 		if status == http.StatusUnauthorized {
@@ -131,38 +191,63 @@ func (c *Client) TranslateChars(ctx context.Context, start, end time.Time) (uint
 			c.token = ""
 			c.mu.Unlock()
 		}
-		return 0, monitoringError(status, body)
+		return "", monitoringError(project, status, body)
 	}
-	return sumPoints(body)
+	return sums.add(body)
 }
 
-func sumPoints(body []byte) (uint64, error) {
+// seriesSums 是各模型、各 limit_name 的總和。
+type seriesSums map[string]map[string]uint64
+
+func (t seriesSums) add(body []byte) (nextPage string, err error) {
 	var r struct {
 		TimeSeries []struct {
+			Metric struct {
+				Labels struct {
+					Model     string `json:"model"`
+					LimitName string `json:"limit_name"`
+				} `json:"labels"`
+			} `json:"metric"`
 			Points []struct {
 				Value struct {
 					Int64Value string `json:"int64Value"`
 				} `json:"value"`
 			} `json:"points"`
 		} `json:"timeSeries"`
+		NextPageToken string `json:"nextPageToken"`
 	}
 	if err := json.Unmarshal(body, &r); err != nil {
-		return 0, errors.New("用量查詢回應格式異常")
+		return "", errors.New("用量查詢回應格式異常")
 	}
-	var total uint64
 	for _, s := range r.TimeSeries {
+		l := s.Metric.Labels
+		if t[l.Model] == nil {
+			t[l.Model] = map[string]uint64{}
+		}
 		for _, p := range s.Points {
 			n, err := strconv.ParseUint(p.Value.Int64Value, 10, 64)
 			if err != nil {
-				return 0, errors.New("用量查詢回應格式異常")
+				return "", errors.New("用量查詢回應格式異常")
 			}
-			total += n
+			t[l.Model][l.LimitName] += n
 		}
 	}
-	return total, nil
+	return r.NextPageToken, nil
 }
 
-func monitoringError(status int, body []byte) error {
+// byModel 同一筆用量會依各個 limit_name（每分鐘、每日…）重複列出，
+// 所以同一模型取各 limit_name 的最大值，不能相加。
+func (t seriesSums) byModel() map[string]uint64 {
+	out := map[string]uint64{}
+	for model, limits := range t {
+		for _, n := range limits {
+			out[model] = max(out[model], n)
+		}
+	}
+	return out
+}
+
+func monitoringError(project string, status int, body []byte) error {
 	var e struct {
 		Error struct {
 			Message string `json:"message"`
@@ -172,11 +257,11 @@ func monitoringError(status int, body []byte) error {
 	msg := e.Error.Message
 	switch {
 	case strings.Contains(msg, "has not been used") || strings.Contains(msg, "is disabled"):
-		return errors.New("專案尚未啟用 Cloud Monitoring API，請到 Google Cloud 啟用後等幾分鐘再試")
+		return fmt.Errorf("專案 %s 尚未啟用 Cloud Monitoring API，請到 Google Cloud 啟用後等幾分鐘再試", project)
 	case status == http.StatusForbidden && strings.Contains(strings.ToLower(msg), "billing"):
-		return errors.New("專案沒有綁定帳單，Google 拒絕查詢用量")
+		return fmt.Errorf("專案 %s 沒有綁定帳單，Google 拒絕查詢用量", project)
 	case status == http.StatusForbidden:
-		return errors.New("服務帳號沒有查詢權限，請到 IAM 授予「Monitoring Viewer」角色")
+		return fmt.Errorf("服務帳號無權查詢專案 %s（或專案不存在），請到該專案的 IAM 授予「Monitoring Viewer」角色", project)
 	case msg != "":
 		return fmt.Errorf("用量查詢失敗（HTTP %d）：%s", status, msg)
 	}

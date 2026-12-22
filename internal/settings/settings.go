@@ -21,6 +21,8 @@ type Settings struct {
 	GoogleCloudMonthlyCharLimit uint64 `json:"googleCloudMonthlyCharLimit"`
 	// Gemini 每日請求上限（本機估算），0 表示不限制
 	GeminiDailyRequestLimit uint64 `json:"geminiDailyRequestLimit"`
+	// Gemini API key 所屬的 Google Cloud 專案，用來查詢實際用量；空字串表示不查詢
+	GeminiProjectID string `json:"geminiProjectId"`
 }
 
 // Default 回傳預設設定。

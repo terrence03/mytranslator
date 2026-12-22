@@ -27,4 +27,30 @@ export interface EngineUsage {
      * 上次與 Google 同步的時間（Unix 毫秒），0 表示本月尚未同步
      */
     "syncedAt": number;
+
+    /**
+     * 以下供 Gemini 使用：每日請求額度依模型分開計算。
+     * 今日各模型的本機請求數
+     */
+    "dayModels": { [_ in string]?: number } | null;
+
+    /**
+     * 今日各模型在 Google 端的請求數，組成方式同 GoogleMonthChars
+     */
+    "googleDayModels": { [_ in string]?: number } | null;
+
+    /**
+     * 上次與 Google 同步今日請求數的時間（Unix 毫秒），0 表示今日尚未同步
+     */
+    "daySyncedAt": number;
+
+    /**
+     * Google 端整個專案的本月 token 數（輸入＋輸出），截至上次同步
+     */
+    "googleMonthTokens": number;
+
+    /**
+     * 模型別名（如 gemini-flash-lite-latest）對應的實際模型，Google 端以後者計數
+     */
+    "modelAliases": { [_ in string]?: string } | null;
 }

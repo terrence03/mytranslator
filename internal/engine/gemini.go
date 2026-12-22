@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -54,18 +55,27 @@ func (Gemini) Translate(ctx context.Context, req Request, c Context) (Response, 
 
 	r, err := postJSON(ctx, url, c.APIKey, payload)
 	if err != nil {
-		return Response{}, err
+		return Response{Requests: r.counted}, err
 	}
+	res, err := geminiResponse(r)
+	var ke keyError
+	if !errors.As(err, &ke) { // key 無效的請求不屬於任何專案，不計入
+		res.Requests = r.counted
+	}
+	return res, err
+}
+
+func geminiResponse(r httpResult) (Response, error) {
 	switch {
 	case r.status == 401 || r.status == 403:
-		return Response{}, errInvalidKey(r.status)
+		return Response{}, keyError{errInvalidKey(r.status)}
 	case r.status == 429:
 		return Response{}, ErrRateLimited
 	case r.status < 200 || r.status >= 300:
 		detail := apiErrorMessage(r.body)
 		// 400 多半是 key 無效，但也可能是請求參數問題，靠訊息內容區分
 		if r.status == 400 && strings.Contains(detail, "API key") {
-			return Response{}, errInvalidKey(r.status)
+			return Response{}, keyError{errInvalidKey(r.status)}
 		}
 		if detail == "" {
 			return Response{}, errBadResponse(fmt.Sprintf("HTTP %d", r.status))
@@ -74,6 +84,9 @@ func (Gemini) Translate(ctx context.Context, req Request, c Context) (Response, 
 	}
 	return parseGemini(r.body)
 }
+
+// keyError 標記 API key 無效的錯誤，訊息不變。
+type keyError struct{ error }
 
 func parseGemini(raw []byte) (Response, error) {
 	var body struct {
@@ -88,7 +101,8 @@ func parseGemini(raw []byte) (Response, error) {
 		UsageMetadata struct {
 			TotalTokenCount uint64 `json:"totalTokenCount"`
 		} `json:"usageMetadata"`
-		Error struct {
+		ModelVersion string `json:"modelVersion"`
+		Error        struct {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
@@ -114,5 +128,5 @@ func parseGemini(raw []byte) (Response, error) {
 	if text == "" {
 		return Response{}, errBadResponse("empty translation")
 	}
-	return Response{Text: text, Tokens: body.UsageMetadata.TotalTokenCount}, nil
+	return Response{Text: text, Tokens: body.UsageMetadata.TotalTokenCount, Model: body.ModelVersion}, nil
 }

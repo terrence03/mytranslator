@@ -51,6 +51,8 @@ type App struct {
 	popup    *Popup
 	hotkeys  platform.Hotkeys
 
+	usageSync usageSync
+
 	// 觸發開關（設定頁 / 系統匣共用）
 	enabled       atomic.Bool
 	onEnabledSync func(bool) // 同步系統匣勾選
@@ -68,6 +70,8 @@ func NewApp(st *settings.Store) *App {
 
 // start 啟動剪貼簿監看與備用快捷鍵，在 app 啟動後呼叫。
 func (a *App) start() {
+	go a.usageSync.run()
+
 	src, err := trigger.NewPlatformSource()
 	if err != nil {
 		msg := "複製兩次偵測啟動失敗：" + err.Error()

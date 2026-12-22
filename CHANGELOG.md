@@ -4,6 +4,14 @@
 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/)，版本號遵循
 [語意化版本 (SemVer)](https://semver.org/lang/zh-TW/)。
 
+## [未發佈]
+
+### 新增
+
+- Google Cloud 翻譯可顯示 Google 端的實際用量：在設定頁匯入具備「Monitoring
+  Viewer」角色的服務帳號 JSON 後，定期向 Cloud Monitoring 同步本月字元數（含其他
+  電腦與 API key），每月上限也改依實際用量判斷。未匯入時維持本機估算。
+
 ## [0.2.0] - 2026-12-11
 
 ### 變更

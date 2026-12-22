@@ -51,6 +51,13 @@ export function GetUsage(engineID: string): $CancellablePromise<usage$0.EngineUs
     return $Call.ByID(2234764926, engineID);
 }
 
+/**
+ * GetUsageAccount 回傳已匯入的服務帳號（不含金鑰）。
+ */
+export function GetUsageAccount(): $CancellablePromise<$models.UsageAccount> {
+    return $Call.ByID(1821421185);
+}
+
 export function HasAPIKey(engineID: string): $CancellablePromise<boolean> {
     return $Call.ByID(2818092688, engineID);
 }
@@ -67,6 +74,13 @@ export function ListEngines(): $CancellablePromise<engine$0.Info[] | null> {
     return $Call.ByID(265781676);
 }
 
+/**
+ * RemoveUsageAccount 移除服務帳號，回到本機估算。
+ */
+export function RemoveUsageAccount(): $CancellablePromise<void> {
+    return $Call.ByID(2036591607);
+}
+
 export function ResetUsage(engineID: string): $CancellablePromise<void> {
     return $Call.ByID(1208115855, engineID);
 }
@@ -77,6 +91,20 @@ export function SetAPIKey(engineID: string, key: string): $CancellablePromise<vo
 
 export function SetAutostart(enabled: boolean): $CancellablePromise<void> {
     return $Call.ByID(1324798748, enabled);
+}
+
+/**
+ * SetUsageAccount 匯入服務帳號金鑰 JSON，並立即同步一次驗證可用。
+ */
+export function SetUsageAccount(keyJSON: string): $CancellablePromise<void> {
+    return $Call.ByID(2407154533, keyJSON);
+}
+
+/**
+ * SyncUsage 與 Google 同步實際用量；未匯入服務帳號時不做事。
+ */
+export function SyncUsage(): $CancellablePromise<void> {
+    return $Call.ByID(3243720541);
 }
 
 export function Translate(engineID: string, text: string, target: string): $CancellablePromise<$models.TranslateResponse> {

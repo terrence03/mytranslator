@@ -8,13 +8,23 @@ export interface TranslateResponse {
   usageWarning: string | null;
 }
 
-/** 本機估算的用量；週期以太平洋時間切分，與 Google 一致 */
+/** 用量；週期以太平洋時間切分，與 Google 一致 */
 export interface EngineUsage {
   month: string;
   monthChars: number;
   monthTokens: number;
   day: string;
   dayRequests: number;
+  /** Google 端的本月字元數（實際值＋尚未涵蓋的本機增量） */
+  googleMonthChars: number;
+  /** 上次與 Google 同步的時間（Unix 毫秒），0 表示本月尚未同步 */
+  syncedAt: number;
+}
+
+/** 查詢實際用量的服務帳號；未匯入時欄位為空字串 */
+export interface UsageAccount {
+  projectId: string;
+  clientEmail: string;
 }
 
 export interface EngineInfo {
@@ -69,6 +79,10 @@ export const api = {
   getUsage: (engineId: string) =>
     App.GetUsage(engineId) as Promise<EngineUsage>,
   resetUsage: (engineId: string) => App.ResetUsage(engineId),
+  syncUsage: () => App.SyncUsage(),
+  getUsageAccount: () => App.GetUsageAccount() as Promise<UsageAccount>,
+  setUsageAccount: (keyJson: string) => App.SetUsageAccount(keyJson),
+  removeUsageAccount: () => App.RemoveUsageAccount(),
   hotkeyStatus: () => App.HotkeyStatus() as Promise<HotkeyStatus>,
   copyText: (text: string) => App.CopyText(text),
   getAutostart: () => App.GetAutostart(),

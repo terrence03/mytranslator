@@ -17,4 +17,14 @@ export interface EngineUsage {
      */
     "day": string;
     "dayRequests": number;
+
+    /**
+     * Google 端的本月字元數：同步到的實際值，加上實際值尚未涵蓋的本機增量
+     */
+    "googleMonthChars": number;
+
+    /**
+     * 上次與 Google 同步的時間（Unix 毫秒），0 表示本月尚未同步
+     */
+    "syncedAt": number;
 }

@@ -1,6 +1,9 @@
 package secret
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestTargetMatchesKeyringCrate(t *testing.T) {
 	if got := target("google-cloud"); got != "google-cloud.com.chienhua.mytranslator" {
@@ -22,5 +25,18 @@ func TestUTF16RoundTrip(t *testing.T) {
 func TestDecodeUTF8(t *testing.T) {
 	if got := decodeSecret([]byte("AIza")); got != "AIza" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestLongSecretFallsBackToUTF8(t *testing.T) {
+	for _, n := range []int{maxBlob / 2, maxBlob/2 + 1, maxBlob} {
+		s := strings.Repeat("k", n)
+		b := encodeSecret(s)
+		if len(b) > maxBlob {
+			t.Fatalf("%d chars: blob too large (%d)", n, len(b))
+		}
+		if decodeSecret(b) != s {
+			t.Fatalf("%d chars: round trip failed", n)
+		}
 	}
 }

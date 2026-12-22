@@ -122,12 +122,20 @@ func TestFormatsThousands(t *testing.T) {
 	}
 }
 
-func TestRecordGetReset(t *testing.T) {
+// setup 把資料目錄與時鐘換成測試用，回傳可調整的目前時間。
+func setup(t *testing.T, at time.Time) *time.Time {
+	t.Helper()
 	dir := t.TempDir()
 	origDir, origNow := store.Dir, now
 	store.Dir = func() (string, error) { return dir, nil }
-	now = func() time.Time { return utc(2026, 12, 10, 12, 0) }
+	now = func() time.Time { return at }
+	recent = map[string][]event{}
 	t.Cleanup(func() { store.Dir, now = origDir, origNow })
+	return &at
+}
+
+func TestRecordGetReset(t *testing.T) {
+	setup(t, utc(2026, 12, 10, 12, 0))
 
 	s := settings.Default()
 	s.GeminiDailyRequestLimit = 2
@@ -146,6 +154,82 @@ func TestRecordGetReset(t *testing.T) {
 	}
 	Reset("gemini")
 	if u := Get("gemini"); u.DayRequests != 0 {
+		t.Fatalf("got %+v", u)
+	}
+}
+
+func TestMonthStart(t *testing.T) {
+	cases := []struct{ now, want time.Time }{
+		{utc(2026, 12, 22, 9, 0), utc(2026, 12, 1, 8, 0)},
+		{utc(2026, 12, 1, 7, 59), utc(2026, 11, 1, 7, 0)}, // 太平洋時間仍是 11 月，且 11/1 零時是 PDT
+		{utc(2026, 3, 20, 0, 0), utc(2026, 3, 1, 8, 0)},   // 月中才進入夏令時間
+		{utc(2026, 7, 4, 0, 0), utc(2026, 7, 1, 7, 0)},
+	}
+	for _, c := range cases {
+		if got := MonthStart(c.now); !got.Equal(c.want) {
+			t.Errorf("%v: got %v want %v", c.now, got, c.want)
+		}
+	}
+}
+
+func TestApplyGoogleAddsOnlyUncoveredLocalUsage(t *testing.T) {
+	const id = "google-cloud"
+	at := setup(t, utc(2026, 12, 10, 12, 0))
+	s := settings.Default()
+	s.GoogleCloudMonthlyCharLimit = 40_000
+	Record(id, "X", s, 100, 0) // 12:00，Google 已涵蓋
+	*at = utc(2026, 12, 10, 12, 8)
+	Record(id, "X", s, 20, 0) // 12:08，尚未涵蓋
+	*at = utc(2026, 12, 10, 12, 10)
+	if err := ApplyGoogle(id, 37_377, utc(2026, 12, 10, 12, 5)); err != nil {
+		t.Fatal(err)
+	}
+	if u := Get(id); u.GoogleMonthChars != 37_397 || u.MonthChars != 120 || u.SyncedAt == 0 {
+		t.Fatalf("got %+v", u)
+	}
+	// 同步後的翻譯同時累加兩個計數，上限依實際值判斷
+	if w := Record(id, "X", s, 3, 0); !strings.Contains(w, "37,400 / 40,000") {
+		t.Fatalf("got %q", w)
+	}
+	if err := CheckLimit(id, "X", s, 2_601); err == nil {
+		t.Fatal("limit should use Google usage")
+	}
+	// 歸零只影響本機計數
+	Reset(id)
+	if u := Get(id); u.MonthChars != 0 || u.GoogleMonthChars != 37_400 {
+		t.Fatalf("got %+v", u)
+	}
+	// 跨月後回到本機估算
+	*at = utc(2027, 1, 2, 0, 0)
+	if u := Get(id); u.GoogleMonthChars != 0 || u.SyncedAt != 0 {
+		t.Fatalf("got %+v", u)
+	}
+}
+
+func TestLimitUsesLargerCountWhenGoogleReportsLess(t *testing.T) {
+	const id = "google-cloud"
+	setup(t, utc(2026, 12, 10, 12, 0))
+	s := settings.Default()
+	s.GoogleCloudMonthlyCharLimit = 1_000
+	Record(id, "X", s, 990, 0)
+	if err := ApplyGoogle(id, 0, utc(2026, 12, 10, 12, 0).Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckLimit(id, "X", s, 11); err == nil {
+		t.Fatal("wrong-project account must not disable the limit")
+	}
+	ClearGoogle(id)
+	if u := Get(id); u.SyncedAt != 0 || u.MonthChars != 990 {
+		t.Fatalf("got %+v", u)
+	}
+}
+
+func TestApplyGoogleSkipsPreviousMonth(t *testing.T) {
+	setup(t, utc(2026, 12, 1, 8, 2))
+	if err := ApplyGoogle("google-cloud", 499_999, utc(2026, 12, 1, 7, 57)); err != nil {
+		t.Fatal(err)
+	}
+	if u := Get("google-cloud"); u.GoogleMonthChars != 0 {
 		t.Fatalf("got %+v", u)
 	}
 }

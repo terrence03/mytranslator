@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Browser } from "@wailsio/runtime";
 import {
   api,
@@ -7,6 +7,7 @@ import {
   type EngineInfo,
   type EngineUsage,
   type HotkeyStatus,
+  type UsageAccount,
 } from "../../lib/api";
 import { applyTheme, type ThemeMode } from "../../lib/theme";
 import { TARGET_LANGS } from "../../lib/languages";
@@ -180,9 +181,7 @@ export default function Settings() {
 
         <Section title="Google Cloud 翻譯">
           <ApiKeyField engineId="google-cloud" placeholder="AIza…" />
-          <UsageField
-            engineId="google-cloud"
-            kind="chars-month"
+          <GoogleCloudUsage
             limit={settings.googleCloudMonthlyCharLimit}
             onLimitChange={(v) => update({ googleCloudMonthlyCharLimit: v })}
           />
@@ -191,11 +190,11 @@ export default function Settings() {
             Translation API，再到「API 和服務 → 憑證」建立 API key。
           </p>
           <p className="text-xs text-zinc-500">
-            用量為本機估算，只計算這台電腦送出的請求。建議同時在 Google Cloud
+            建議同時在 Google Cloud
             的「配額」頁調低每日字元配額，作為不會超額的硬上限。
           </p>
           <p className="text-xs text-zinc-500">
-            所有 API key 都儲存在 Windows 憑證管理員，不會以明文寫入磁碟。
+            所有 API key 與服務帳號金鑰都儲存在 Windows 憑證管理員，不會以明文寫入磁碟。
           </p>
         </Section>
 
@@ -338,35 +337,173 @@ function ApiKeyField({
           </button>
         </div>
       </Field>
-      {status.kind !== "idle" && (
-        <p
-          className={`text-xs ${
-            status.kind === "err"
-              ? "text-red-600 dark:text-red-400"
-              : status.kind === "ok"
-                ? "text-emerald-600 dark:text-emerald-400"
-                : "text-zinc-500 dark:text-zinc-400"
-          }`}
-        >
-          {status.msg}
+      <StatusText status={status} />
+    </>
+  );
+}
+
+function StatusText({ status }: { status: KeyStatus }) {
+  if (status.kind === "idle") return null;
+  return (
+    <p
+      className={`text-xs ${
+        status.kind === "err"
+          ? "text-red-600 dark:text-red-400"
+          : status.kind === "ok"
+            ? "text-emerald-600 dark:text-emerald-400"
+            : "text-zinc-500 dark:text-zinc-400"
+      }`}
+    >
+      {status.msg}
+    </p>
+  );
+}
+
+const nf = new Intl.NumberFormat("en-US");
+
+/** Google Cloud 用量：匯入服務帳號後顯示 Google 端實際值，否則為本機估算 */
+function GoogleCloudUsage({
+  limit,
+  onLimitChange,
+}: {
+  limit: number;
+  onLimitChange: (v: number) => void;
+}) {
+  const [account, setAccount] = useState<UsageAccount | null>(null);
+  const [status, setStatus] = useState<KeyStatus>({ kind: "idle" });
+  const [syncError, setSyncError] = useState<string | null>(null);
+  // 變動時讓 UsageField 重新讀取
+  const [version, setVersion] = useState(0);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const sync = async () => {
+    try {
+      await api.syncUsage();
+      setSyncError(null);
+    } catch (e) {
+      setSyncError(errorMessage(e));
+    }
+    setVersion((v) => v + 1);
+  };
+
+  const loadAccount = () =>
+    api.getUsageAccount().then(setAccount).catch(console.error);
+
+  useEffect(() => {
+    void loadAccount();
+    void sync();
+    window.addEventListener("focus", sync);
+    return () => window.removeEventListener("focus", sync);
+  }, []);
+
+  const importFile = async (file: File) => {
+    setStatus({ kind: "busy", msg: "驗證中…" });
+    try {
+      await api.setUsageAccount(await file.text());
+      setSyncError(null);
+      setStatus({ kind: "ok", msg: "已匯入並完成同步，可以刪除下載的 JSON 檔 ✓" });
+    } catch (e) {
+      setStatus({ kind: "err", msg: errorMessage(e) });
+    }
+    await loadAccount();
+    setVersion((v) => v + 1);
+  };
+
+  const remove = async () => {
+    try {
+      await api.removeUsageAccount();
+      setSyncError(null);
+      setStatus({ kind: "ok", msg: "已移除，改回本機估算" });
+    } catch (e) {
+      setStatus({ kind: "err", msg: errorMessage(e) });
+    }
+    await loadAccount();
+    setVersion((v) => v + 1);
+  };
+
+  const connected = !!account?.projectId;
+  const buttonClass =
+    "rounded-md border border-zinc-300 bg-zinc-100 px-3 py-1.5 text-sm hover:bg-zinc-200 disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700";
+
+  return (
+    <>
+      <UsageField
+        engineId="google-cloud"
+        kind="chars-month"
+        limit={limit}
+        onLimitChange={onLimitChange}
+        version={version}
+      />
+      <Field label="實際用量同步">
+        <div className="flex min-w-0 items-center gap-2">
+          {connected && (
+            <span
+              title={account.clientEmail}
+              className="truncate text-sm text-zinc-700 dark:text-zinc-300"
+            >
+              {account.projectId}
+            </span>
+          )}
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = ""; // 允許再次選同一個檔案
+              if (file) void importFile(file);
+            }}
+          />
+          <button
+            onClick={() => fileInput.current?.click()}
+            disabled={status.kind === "busy"}
+            className={`shrink-0 ${buttonClass}`}
+          >
+            {connected ? "更換" : "匯入服務帳號 JSON"}
+          </button>
+          {connected && (
+            <button
+              onClick={remove}
+              disabled={status.kind === "busy"}
+              className={`shrink-0 ${buttonClass}`}
+            >
+              移除
+            </button>
+          )}
+        </div>
+      </Field>
+      <StatusText status={status} />
+      {syncError && status.kind !== "err" && (
+        <p className="text-xs text-red-600 dark:text-red-400">
+          同步失敗：{syncError}
+        </p>
+      )}
+      {!connected && (
+        <p className="text-xs text-zinc-500">
+          目前為本機估算，只計算這台電腦送出的請求。要顯示 Google
+          端的實際用量，請在 API key 所屬的專案啟用 Cloud Monitoring
+          API，建立只有「Monitoring Viewer」角色的服務帳號，再匯入它的 JSON
+          金鑰。
         </p>
       )}
     </>
   );
 }
 
-const nf = new Intl.NumberFormat("en-US");
-
 function UsageField({
   engineId,
   kind,
   limit,
   onLimitChange,
+  version = 0,
 }: {
   engineId: string;
   kind: "chars-month" | "requests-day";
   limit: number;
   onLimitChange: (v: number) => void;
+  /** 改變時重新讀取用量 */
+  version?: number;
 }) {
   const [usage, setUsage] = useState<EngineUsage | null>(null);
 
@@ -379,7 +516,7 @@ function UsageField({
     refresh();
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
-  }, [engineId]);
+  }, [engineId, version]);
 
   const reset = async () => {
     await api.resetUsage(engineId).catch(console.error);
@@ -387,7 +524,13 @@ function UsageField({
   };
 
   const isChars = kind === "chars-month";
-  const used = usage ? (isChars ? usage.monthChars : usage.dayRequests) : 0;
+  const synced = isChars && !!usage && usage.syncedAt > 0;
+  // 與後端判斷上限的方式一致：取 Google 端與本機計數的較大者
+  const used = !usage
+    ? 0
+    : isChars
+      ? Math.max(usage.monthChars, usage.googleMonthChars)
+      : usage.dayRequests;
   const unit = isChars ? "字元" : "次";
   const ratio = limit > 0 ? Math.min(used / limit, 1) : 0;
   const barColor =
@@ -422,6 +565,26 @@ function UsageField({
             style={{ width: `${ratio * 100}%` }}
           />
         </div>
+      )}
+      {synced && usage.googleMonthChars >= usage.monthChars && (
+        <p className="text-xs text-zinc-500">
+          Google 端實際用量（含專案內其他來源），
+          {new Date(usage.syncedAt).toLocaleString("zh-TW", {
+            month: "numeric",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          })}{" "}
+          同步。最近幾分鐘以本機計數補上。
+        </p>
+      )}
+      {synced && usage.googleMonthChars < usage.monthChars && (
+        <p className="text-xs text-amber-700 dark:text-amber-400">
+          Google 端只查到 {nf.format(usage.googleMonthChars)}{" "}
+          字元，少於本機計數，因此仍以本機計數為準。請確認服務帳號與 API key
+          屬於同一個專案；若本月換過 API key，可按「歸零」清除舊計數。
+        </p>
       )}
       {!isChars && usage && usage.monthTokens > 0 && (
         <p className="text-xs text-zinc-500">

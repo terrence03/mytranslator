@@ -8,7 +8,7 @@
 
 ### 新增
 
-- Google Cloud 翻譯可顯示 Google 端的實際用量：在設定頁匯入具備「Monitoring
+- Google Cloud 翻譯可顯示 Google 端的實際用量：在設定頁的「進階」區塊匯入具備「Monitoring
   Viewer」角色的服務帳號 JSON 後，定期向 Cloud Monitoring 同步本月字元數（含其他
   電腦與 API key），每月上限也改依實際用量判斷。未匯入時維持本機估算。
 - Gemini 填入專案 ID 後，以同一個服務帳號顯示 Google 端今日各模型的請求數與整個

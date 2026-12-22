@@ -113,7 +113,7 @@ func (u *usageSync) setGeminiProject(ctx context.Context, project string) error 
 	}
 	c := u.load()
 	if c == nil {
-		return errors.New("請先在「Google Cloud 翻譯」匯入服務帳號 JSON")
+		return errors.New("請先匯入查用量用的 JSON 檔")
 	}
 	if err := syncGemini(ctx, c, project); err != nil {
 		return err

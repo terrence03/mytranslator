@@ -16,13 +16,13 @@ Windows 桌面翻譯工具。在任何應用中選取文字後快速按兩次 `C
 
 ## 顯示 Google 端的實際用量（選用）
 
-API key 無法查詢用量，需要另外提供服務帳號：
+翻譯只需要 API key，不做這段設定也能正常使用（用量由本機估算）。API key 無法查詢用量，要顯示實際值需另外提供服務帳號：
 
 1. 在翻譯 API key 所屬的 Google Cloud 專案啟用 [Cloud Monitoring API](https://console.cloud.google.com/apis/library/monitoring.googleapis.com)
 2. 建立服務帳號，只授予「Monitoring Viewer」（`roles/monitoring.viewer`）角色
-3. 為它建立 JSON 金鑰，在設定頁「Google Cloud 翻譯 → 匯入服務帳號 JSON」選取該檔案；匯入成功後可刪除下載的檔案
+3. 為它建立 JSON 金鑰，在設定頁展開「進階：顯示 Google 實際用量」，按「匯入 JSON 檔」選取該檔案；匯入成功後可刪除下載的檔案
 
-Gemini 使用同一個服務帳號：在 Gemini API key 所屬的專案（可在 [AI Studio](https://aistudio.google.com/apikey) 查到）同樣啟用 Cloud Monitoring API，並在 IAM 授予該服務帳號「Monitoring Viewer」，再到設定頁「Gemini AI → 實際用量同步」填入專案 ID。
+Gemini 使用同一個服務帳號：在 Gemini API key 所屬的專案（可在 [AI Studio](https://aistudio.google.com/apikey) 查到）同樣啟用 Cloud Monitoring API，並在 IAM 授予該服務帳號「Monitoring Viewer」，再於同一區塊填入 Gemini 專案 ID。
 
 之後每 15 分鐘及開啟設定頁時同步，涵蓋整個專案（所有電腦與 API key）。Google 的指標約有 5 分鐘延遲，這段期間以本機計數補上。上限也會依實際用量判斷；Gemini 的每日請求依模型分開計算。
 

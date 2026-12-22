@@ -15,11 +15,11 @@ const geminiSystemPrompt = "You are a translation engine. Translate the text giv
 	"into the requested target language. Output ONLY the translation with the original formatting " +
 	"preserved. Do not add explanations, notes, or quotation marks."
 
-// Gemini 是 Gemini AI 翻譯，使用者自備 API key（generativelanguage.googleapis.com）。
+// Gemini 以 Gemini API 翻譯，使用者自備 API key（generativelanguage.googleapis.com）。
 type Gemini struct{}
 
 func (Gemini) ID() string        { return "gemini" }
-func (Gemini) Name() string      { return "Gemini AI" }
+func (Gemini) Name() string      { return "Gemini API" }
 func (Gemini) RequiresKey() bool { return true }
 
 type geminiPart struct {

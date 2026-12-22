@@ -85,6 +85,14 @@ export function ResetUsage(engineID: string): $CancellablePromise<void> {
     return $Call.ByID(1208115855, engineID);
 }
 
+/**
+ * ResyncUsage 立即重新查詢引擎的實際用量，並讓本機計數以查到的數字為準。
+ * 查詢失敗時本機計數不變。
+ */
+export function ResyncUsage(engineID: string): $CancellablePromise<void> {
+    return $Call.ByID(1379236050, engineID);
+}
+
 export function SetAPIKey(engineID: string, key: string): $CancellablePromise<void> {
     return $Call.ByID(4066338368, engineID, key);
 }

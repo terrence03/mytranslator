@@ -133,6 +133,21 @@ func (u *usageSync) record(engineID string, err error) {
 func (u *usageSync) sync(ctx context.Context, engineID string, s settings.Settings) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	return u.syncLocked(ctx, engineID, s, minSyncGap)
+}
+
+// resync 不論上次何時同步都重新查詢，成功後本機計數以實際值為準。
+func (u *usageSync) resync(ctx context.Context, engineID string, s settings.Settings) error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if err := u.syncLocked(ctx, engineID, s, 0); err != nil {
+		return err
+	}
+	return usage.AdoptGoogle(engineID)
+}
+
+// syncLocked 距上次同步不到 gap 時沿用上次結果。呼叫端需持有 mu。
+func (u *usageSync) syncLocked(ctx context.Context, engineID string, s settings.Settings, gap time.Duration) error {
 	c := u.load()
 	if c == nil {
 		return u.loadErr
@@ -140,7 +155,7 @@ func (u *usageSync) sync(ctx context.Context, engineID string, s settings.Settin
 	if engineID == geminiID && s.GeminiProjectID == "" {
 		return nil
 	}
-	if r := u.results[engineID]; time.Since(r.at) < minSyncGap {
+	if r := u.results[engineID]; time.Since(r.at) < gap {
 		return r.err
 	}
 	var err error
@@ -231,4 +246,10 @@ func (a *App) SetGeminiProject(ctx context.Context, projectID string) error {
 // SyncUsage 與 Google 同步引擎的實際用量；未設定時不做事。
 func (a *App) SyncUsage(ctx context.Context, engineID string) error {
 	return a.usageSync.sync(ctx, engineID, a.settings.Get())
+}
+
+// ResyncUsage 立即重新查詢引擎的實際用量，並讓本機計數以查到的數字為準。
+// 查詢失敗時本機計數不變。
+func (a *App) ResyncUsage(ctx context.Context, engineID string) error {
+	return a.usageSync.resync(ctx, engineID, a.settings.Get())
 }

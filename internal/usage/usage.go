@@ -484,6 +484,28 @@ func ClearGoogle(engineID string) {
 	_ = file.Save(all)
 }
 
+// AdoptGoogle 把高於 Google 實際值的本機計數降為實際值，之後即以實際值為準。
+// 實際值已含最近幾分鐘的本機用量，不會漏算；本期尚未同步過的計數不動。
+func AdoptGoogle(engineID string) error {
+	mu.Lock()
+	defer mu.Unlock()
+	all := loadAll()
+	u := all[engineID]
+	u.roll(PeriodAt(now()))
+	if u.SyncedAt > 0 {
+		u.MonthChars = min(u.MonthChars, u.GoogleMonthChars)
+	}
+	if u.DaySyncedAt > 0 {
+		u.DayRequests = 0
+		for m, n := range u.DayModels {
+			u.DayModels[m] = min(n, u.GoogleDayModels[m])
+			u.DayRequests += u.DayModels[m]
+		}
+	}
+	all[engineID] = u
+	return file.Save(all)
+}
+
 // Reset 把引擎的本機計數歸零；同步到的 Google 實際值保留。
 func Reset(engineID string) {
 	mu.Lock()

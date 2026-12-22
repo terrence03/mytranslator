@@ -1,0 +1,51 @@
+import { useEffect, useState } from "react";
+import { Browser } from "@wailsio/runtime";
+import { api, errorMessage, type UpdateInfo } from "../../lib/api";
+import { Button, IDLE, PageTitle, StatusNote, type Status } from "./ui";
+
+export function AboutPage() {
+  const [version, setVersion] = useState("");
+  const [status, setStatus] = useState<Status>(IDLE);
+  const [found, setFound] = useState<UpdateInfo | null>(null);
+
+  useEffect(() => {
+    api.appVersion().then(setVersion).catch(console.error);
+  }, []);
+
+  const check = async () => {
+    setFound(null);
+    setStatus({ kind: "busy", msg: "檢查中…" });
+    try {
+      const info = await api.checkForUpdate();
+      setFound(info.hasUpdate ? info : null);
+      setStatus({
+        kind: "ok",
+        msg: info.hasUpdate ? `發現新版本 ${info.latest}` : "已是最新版本",
+      });
+    } catch (e) {
+      setStatus({ kind: "err", msg: errorMessage(e) });
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageTitle>關於</PageTitle>
+      <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl border border-line bg-surface p-5">
+        <div className="min-w-0">
+          <h2 className="text-base font-bold">MyTranslator {version}</h2>
+          <StatusNote status={status} idle="尚未檢查更新" />
+        </div>
+        <div className="flex gap-2">
+          {found && (
+            <Button variant="primary" onClick={() => void Browser.OpenURL(found.url)}>
+              前往下載
+            </Button>
+          )}
+          <Button onClick={check} disabled={status.kind === "busy"}>
+            檢查更新
+          </Button>
+        </div>
+      </section>
+    </div>
+  );
+}

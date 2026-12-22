@@ -14,7 +14,7 @@ const googleCloudEndpoint = "https://translation.googleapis.com/language/transla
 type GoogleCloud struct{}
 
 func (GoogleCloud) ID() string        { return "google-cloud" }
-func (GoogleCloud) Name() string      { return "Google Cloud 翻譯" }
+func (GoogleCloud) Name() string      { return "Cloud Translation API" }
 func (GoogleCloud) RequiresKey() bool { return true }
 
 func (GoogleCloud) Translate(ctx context.Context, req Request, c Context) (Response, error) {

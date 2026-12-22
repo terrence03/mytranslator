@@ -47,8 +47,8 @@ func main() {
 	mainWin = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:      "main",
 		Title:     "MyTranslator",
-		Width:     760,
-		Height:    600,
+		Width:     860,
+		Height:    700,
 		MinWidth:  560,
 		MinHeight: 480,
 		URL:       "/",

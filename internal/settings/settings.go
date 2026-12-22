@@ -17,9 +17,9 @@ type Settings struct {
 	GeminiModel   string `json:"geminiModel"`
 	// "light" | "dark" | "system"
 	Theme string `json:"theme"`
-	// Google Cloud 翻譯每月字元上限（本機估算），0 表示不限制
+	// Cloud Translation API 每月字元上限，0 表示不限制
 	GoogleCloudMonthlyCharLimit uint64 `json:"googleCloudMonthlyCharLimit"`
-	// Gemini 每日請求上限（本機估算），0 表示不限制
+	// Gemini API 自訂每日請求上限，0 表示不限制
 	GeminiDailyRequestLimit uint64 `json:"geminiDailyRequestLimit"`
 	// Gemini API key 所屬的 Google Cloud 專案，用來查詢實際用量；空字串表示不查詢
 	GeminiProjectID string `json:"geminiProjectId"`

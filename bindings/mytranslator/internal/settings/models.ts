@@ -16,12 +16,12 @@ export interface Settings {
     "theme": string;
 
     /**
-     * Google Cloud 翻譯每月字元上限（本機估算），0 表示不限制
+     * Cloud Translation API 每月字元上限，0 表示不限制
      */
     "googleCloudMonthlyCharLimit": number;
 
     /**
-     * Gemini 每日請求上限（本機估算），0 表示不限制
+     * Gemini API 自訂每日請求上限，0 表示不限制
      */
     "geminiDailyRequestLimit": number;
 

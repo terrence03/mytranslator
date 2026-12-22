@@ -139,17 +139,17 @@ func TestRecordGetReset(t *testing.T) {
 
 	s := settings.Default()
 	s.GeminiDailyRequestLimit = 2
-	if w := Record("gemini", "Gemini AI", s, Sent{Chars: 10, Tokens: 7, Requests: 1, Model: s.GeminiModel}); w != "" {
+	if w := Record("gemini", "Gemini API", s, Sent{Chars: 10, Tokens: 7, Requests: 1, Model: s.GeminiModel}); w != "" {
 		t.Fatalf("unexpected warning %q", w)
 	}
-	if w := Record("gemini", "Gemini AI", s, Sent{Chars: 5, Tokens: 3, Requests: 1, Model: s.GeminiModel}); !strings.Contains(w, "100%") {
+	if w := Record("gemini", "Gemini API", s, Sent{Chars: 5, Tokens: 3, Requests: 1, Model: s.GeminiModel}); !strings.Contains(w, "100%") {
 		t.Fatalf("want warning, got %q", w)
 	}
 	u := Get("gemini")
 	if u.MonthChars != 15 || u.MonthTokens != 10 || u.DayRequests != 2 || u.Day != "2026-12-10" {
 		t.Fatalf("got %+v", u)
 	}
-	if err := CheckLimit("gemini", "Gemini AI", s, 1); err == nil {
+	if err := CheckLimit("gemini", "Gemini API", s, 1); err == nil {
 		t.Fatal("expected daily limit block")
 	}
 	Reset("gemini")
@@ -354,5 +354,58 @@ func TestApplyGoogleLimitsKeepsNewest(t *testing.T) {
 	ClearGoogle("gemini")
 	if l := Get("gemini").ModelLimits; len(l) != 1 || l["b"].Max != 20 {
 		t.Fatalf("got %+v", l)
+	}
+}
+
+func TestAdoptGoogleLowersLocalCounts(t *testing.T) {
+	const id = "google-cloud"
+	at := setup(t, utc(2026, 12, 10, 12, 0))
+	s := settings.Default()
+	Record(id, "X", s, Sent{Chars: 900, Requests: 1})
+	// 尚未同步過，不能清掉本機計數
+	if err := AdoptGoogle(id); err != nil {
+		t.Fatal(err)
+	}
+	if u := Get(id); u.MonthChars != 900 {
+		t.Fatalf("got %+v", u)
+	}
+	*at = utc(2026, 12, 10, 12, 8)
+	Record(id, "X", s, Sent{Chars: 20, Requests: 1}) // Google 尚未涵蓋
+	*at = utc(2026, 12, 10, 12, 10)
+	if err := ApplyGoogle(id, 100, utc(2026, 12, 10, 12, 5)); err != nil {
+		t.Fatal(err)
+	}
+	if err := AdoptGoogle(id); err != nil {
+		t.Fatal(err)
+	}
+	if u := Get(id); u.MonthChars != 120 || u.chars() != 120 {
+		t.Fatalf("got %+v", u)
+	}
+	// Google 較大時本機計數不變，移除服務帳號後仍是本機估算
+	if err := ApplyGoogle(id, 5_000, utc(2026, 12, 10, 12, 9)); err != nil {
+		t.Fatal(err)
+	}
+	if err := AdoptGoogle(id); err != nil {
+		t.Fatal(err)
+	}
+	if u := Get(id); u.MonthChars != 120 || u.chars() != 5_000 {
+		t.Fatalf("got %+v", u)
+	}
+}
+
+func TestAdoptGooglePerModel(t *testing.T) {
+	setup(t, utc(2026, 12, 10, 12, 0))
+	s := settings.Default()
+	Record("gemini", "G", s, Sent{Requests: 9, Model: "a"})
+	Record("gemini", "G", s, Sent{Requests: 2, Model: "b"})
+	if err := ApplyGoogleRequests("gemini", map[string]uint64{"a": 4, "b": 7}, 0, utc(2026, 12, 10, 12, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := AdoptGoogle("gemini"); err != nil {
+		t.Fatal(err)
+	}
+	u := Get("gemini")
+	if u.requests("a") != 4 || u.requests("b") != 7 || u.DayModels["b"] != 2 || u.DayRequests != 6 {
+		t.Fatalf("got %+v", u)
 	}
 }

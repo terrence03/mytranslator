@@ -4,6 +4,56 @@
    而非單純跟隨 prefers-color-scheme */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* 色票：元件用 bg-surface、text-muted 等名稱取用，深色時自動換值 */
+:root {
+  --c-bg: #f1f4f3;
+  --c-surface: #ffffff;
+  --c-sunk: #e4eae8;
+  --c-line: #dce3e0;
+  --c-ctl: #84918c;
+  --c-ink: #16201d;
+  --c-muted: #56635f;
+  --c-accent: #0b6e63;
+  --c-on-accent: #ffffff;
+  --c-tint: #d8ece7;
+  --c-warn: #7a4700;
+  --c-warn-bg: #fff1d6;
+  --c-err: #b3261e;
+}
+.dark {
+  --c-bg: #141917;
+  --c-surface: #1c2220;
+  --c-sunk: #2d3633;
+  --c-line: #303937;
+  --c-ctl: #75827d;
+  --c-ink: #e9efec;
+  --c-muted: #a3b0ab;
+  --c-accent: #74d6c4;
+  --c-on-accent: #06231f;
+  --c-tint: #1f3d38;
+  --c-warn: #f5c877;
+  --c-warn-bg: #3a2d14;
+  --c-err: #ff9e94;
+}
+@theme inline {
+  --color-bg: var(--c-bg);
+  --color-surface: var(--c-surface);
+  --color-sunk: var(--c-sunk);
+  --color-line: var(--c-line);
+  --color-ctl: var(--c-ctl);
+  --color-ink: var(--c-ink);
+  --color-muted: var(--c-muted);
+  --color-accent: var(--c-accent);
+  --color-on-accent: var(--c-on-accent);
+  --color-tint: var(--c-tint);
+  --color-warn: var(--c-warn);
+  --color-warn-bg: var(--c-warn-bg);
+  --color-err: var(--c-err);
+  --font-ui:
+    "Segoe UI Variable Text", "Segoe UI", "Noto Sans TC",
+    "Microsoft JhengHei UI", sans-serif;
+}
+
 /* popup 視窗需要透明背景以呈現圓角卡片；設定頁自行鋪滿底色 */
 html,
 body,

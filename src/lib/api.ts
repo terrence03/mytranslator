@@ -101,6 +101,8 @@ export const api = {
     App.GetUsage(engineId) as Promise<unknown> as Promise<EngineUsage>,
   resetUsage: (engineId: string) => App.ResetUsage(engineId),
   syncUsage: (engineId: string) => App.SyncUsage(engineId),
+  /** 立即重新查詢，成功後本機計數以查到的數字為準 */
+  resyncUsage: (engineId: string) => App.ResyncUsage(engineId),
   getUsageAccount: () => App.GetUsageAccount() as Promise<UsageAccount>,
   setUsageAccount: (keyJson: string) => App.SetUsageAccount(keyJson),
   setGeminiProject: (projectId: string) => App.SetGeminiProject(projectId),

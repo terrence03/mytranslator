@@ -23,6 +23,18 @@ func encodeUTF16(s string) []byte {
 	return b
 }
 
+// maxBlob 是 Windows 憑證管理員單筆內容的上限（CRED_MAX_CREDENTIAL_BLOB_SIZE）。
+const maxBlob = 5 * 512
+
+// encodeSecret 預設用 keyring crate 的 UTF-16LE；放不下的內容（服務帳號金鑰，
+// Tauri 版沒有）改存 UTF-8。
+func encodeSecret(s string) []byte {
+	if b := encodeUTF16(s); len(b) <= maxBlob {
+		return b
+	}
+	return []byte(s)
+}
+
 // decodeSecret 解讀憑證內容：keyring crate 存 UTF-16LE；其他工具可能存 UTF-8。
 // 長度為偶數且能還原成合法 UTF-16 的視為 UTF-16LE。
 func decodeSecret(b []byte) string {

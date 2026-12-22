@@ -3,6 +3,8 @@ package engine
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -90,5 +92,44 @@ func TestRegistry(t *testing.T) {
 	list := r.List()
 	if len(list) != 2 || list[0].ID != "google-cloud" || !list[0].RequiresKey {
 		t.Fatalf("got %+v", list)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestGeminiCountsRequestsThatUseQuota(t *testing.T) {
+	const ok = `{"candidates":[{"content":{"parts":[{"text":"hi"}]}}],"modelVersion":"gemini-x"}`
+	orig := client.Transport
+	t.Cleanup(func() { client.Transport = orig })
+	cases := []struct {
+		name     string
+		statuses []int
+		body     string
+		want     uint64
+	}{
+		{"success", []int{200}, ok, 1},
+		{"5xx then success", []int{503, 200}, ok, 2},
+		{"5xx twice", []int{503, 503}, "{}", 2},
+		{"rate limited", []int{429}, "{}", 0},
+		{"bad request", []int{400}, `{"error":{"message":"bad field"}}`, 1},
+		{"invalid key", []int{400}, `{"error":{"message":"API key not valid"}}`, 0},
+		{"forbidden", []int{403}, "{}", 0},
+	}
+	for _, c := range cases {
+		i := 0
+		client.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
+			st := c.statuses[i]
+			i++
+			return &http.Response{StatusCode: st, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(c.body))}, nil
+		})
+		res, _ := Gemini{}.Translate(context.Background(), Request{Text: "x", Target: "en"}, Context{APIKey: "k"})
+		if res.Requests != c.want {
+			t.Errorf("%s: got %d want %d", c.name, res.Requests, c.want)
+		}
+		if c.name == "success" && res.Model != "gemini-x" {
+			t.Errorf("model %q", res.Model)
+		}
 	}
 }

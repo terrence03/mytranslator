@@ -20,11 +20,16 @@ type Request struct {
 	Target string
 }
 
-// Response 是引擎回傳的結果。Tokens 只供本機用量統計，不傳給前端。
+// Response 是引擎回傳的結果。Tokens、Requests、Model 只供本機用量統計，不傳給前端。
 type Response struct {
 	Text           string
 	DetectedSource string
 	Tokens         uint64
+	// 計入額度的請求數。Gemini 失敗的請求（429 除外）也會計入，
+	// 因此回傳錯誤時也可能大於 0
+	Requests uint64
+	// 實際處理的模型；使用別名（如 gemini-flash-lite-latest）時與要求的不同
+	Model string
 }
 
 // Context 由呼叫端解析好再傳入，引擎本身不碰設定存取。
@@ -112,6 +117,8 @@ func HTTPClient() *http.Client { return client }
 type httpResult struct {
 	status int
 	body   []byte
+	// 收到回應且不是 429 的次數（含重試）
+	counted uint64
 }
 
 // postJSON 送出 JSON 請求。傳輸層錯誤（非逾時）重試一次：拿到池中已死的連線
@@ -145,13 +152,22 @@ func postJSON(ctx context.Context, url, apiKey string, payload any) (httpResult,
 		return r, err
 	}
 
-	r, err := sendRetry()
+	var counted uint64
+	attempt := func() (httpResult, error) {
+		r, err := sendRetry()
+		if err == nil && r.status != http.StatusTooManyRequests {
+			counted++
+		}
+		return r, err
+	}
+	r, err := attempt()
 	if err == nil && r.status >= 500 {
-		r, err = sendRetry()
+		r, err = attempt()
 	}
 	if err != nil {
-		return httpResult{}, errNetwork(err)
+		return httpResult{counted: counted}, errNetwork(err)
 	}
+	r.counted = counted
 	return r, nil
 }
 

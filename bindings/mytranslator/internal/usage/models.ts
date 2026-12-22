@@ -17,4 +17,63 @@ export interface EngineUsage {
      */
     "day": string;
     "dayRequests": number;
+
+    /**
+     * Google 端的本月字元數：同步到的實際值，加上實際值尚未涵蓋的本機增量
+     */
+    "googleMonthChars": number;
+
+    /**
+     * 上次與 Google 同步的時間（Unix 毫秒），0 表示本月尚未同步
+     */
+    "syncedAt": number;
+
+    /**
+     * 以下供 Gemini 使用：每日請求額度依模型分開計算。
+     * 今日各模型的本機請求數
+     */
+    "dayModels": { [_ in string]?: number } | null;
+
+    /**
+     * 今日各模型在 Google 端的請求數，組成方式同 GoogleMonthChars
+     */
+    "googleDayModels": { [_ in string]?: number } | null;
+
+    /**
+     * 上次與 Google 同步今日請求數的時間（Unix 毫秒），0 表示今日尚未同步
+     */
+    "daySyncedAt": number;
+
+    /**
+     * Google 端整個專案的本月 token 數（輸入＋輸出），截至上次同步
+     */
+    "googleMonthTokens": number;
+
+    /**
+     * 模型別名（如 gemini-flash-lite-latest）對應的實際模型，Google 端以後者計數
+     */
+    "modelAliases": { [_ in string]?: string } | null;
+
+    /**
+     * 自動取得的各模型每日請求上限。只用於顯示與提醒，不擋請求：
+     * Google 調高額度時，過時的數字才不會誤擋
+     */
+    "modelLimits": { [_ in string]?: ModelLimit } | null;
+}
+
+/**
+ * ModelLimit 是從 Google 取得的每日請求上限。
+ */
+export interface ModelLimit {
+    "max": number;
+
+    /**
+     * Google 提供這個數字的時間（Unix 毫秒）
+     */
+    "at": number;
+
+    /**
+     * LimitFromError 或 LimitFromGoogle
+     */
+    "source": string;
 }

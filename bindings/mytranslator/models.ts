@@ -24,3 +24,11 @@ export interface TranslateResponse {
      */
     "usageWarning": string | null;
 }
+
+/**
+ * UsageAccount 是設定頁顯示的服務帳號資訊；未匯入時欄位為空。
+ */
+export interface UsageAccount {
+    "projectId": string;
+    "clientEmail": string;
+}

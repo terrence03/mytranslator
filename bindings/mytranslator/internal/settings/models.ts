@@ -24,4 +24,9 @@ export interface Settings {
      * Gemini 每日請求上限（本機估算），0 表示不限制
      */
     "geminiDailyRequestLimit": number;
+
+    /**
+     * Gemini API key 所屬的 Google Cloud 專案，用來查詢實際用量；空字串表示不查詢
+     */
+    "geminiProjectId": string;
 }

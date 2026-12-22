@@ -8,5 +8,6 @@ export {
 
 export type {
     HotkeyStatus,
-    TranslateResponse
+    TranslateResponse,
+    UsageAccount
 } from "./models.js";

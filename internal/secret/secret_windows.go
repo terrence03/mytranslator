@@ -31,7 +31,7 @@ func Set(engineID, key string) error {
 	}
 	cred := wincred.NewGenericCredential(target(engineID))
 	cred.UserName = engineID
-	cred.CredentialBlob = encodeUTF16(key)
+	cred.CredentialBlob = encodeSecret(key)
 	cred.Persist = wincred.PersistEnterprise // 與 keyring crate 相同
 	return cred.Write()
 }

@@ -15,8 +15,13 @@ import (
 //go:embed all:dist
 var assets embed.FS
 
-//go:embed build/tray.png
-var trayIcon []byte
+// 系統匣圖示（go run ./build/icongen 產生）；深色工作列用淺色圖形
+//
+//go:embed build/tray-light.ico
+var trayIconLight []byte
+
+//go:embed build/tray-dark.ico
+var trayIconDark []byte
 
 func init() {
 	application.RegisterEvent[string]("translate-request")
@@ -100,7 +105,8 @@ func setupTray(app *application.App, svc *App, mainWin *application.WebviewWindo
 	svc.onEnabledSync = func(enabled bool) { toggle.SetChecked(enabled) }
 
 	tray := app.SystemTray.New()
-	tray.SetIcon(trayIcon)
+	tray.SetIcon(trayIconLight)
+	tray.SetDarkModeIcon(trayIconDark)
 	tray.SetTooltip("MyTranslator")
 	tray.SetMenu(menu)
 	tray.OnClick(func() { tray.ShowMenu() })

@@ -12,6 +12,7 @@ Windows 桌面翻譯工具。在任何應用中選取文字後快速按兩次 `C
   - Gemini API（自備 API key，可於 [Google AI Studio](https://aistudio.google.com/apikey) 免費取得）
 - 用量顯示與上限（Google Cloud 每月字元、Gemini 每日請求）：預設為本機估算；匯入服務帳號後改為顯示 Google 端的實際用量
 - API key 與服務帳號金鑰儲存於 Windows 憑證管理員
+- 首次啟動時引導選擇引擎、填入 API key 並試用一次（可在設定的「關於」頁再看一次）
 - 常駐系統匣、單一實例、可設定開機自啟
 
 ## 顯示 Google 端的實際用量（選用）
@@ -52,6 +53,7 @@ internal/
 src/                          # 前端（依 URL hash 路由：設定頁 / 翻譯彈窗）
 bindings/                     # wails3 產生的前端綁定（勿手動修改）
 build/windows/                # 圖示、manifest、NSIS 安裝程式腳本
+build/icongen/                # 產生應用程式與系統匣圖示：go run ./build/icongen
 ```
 
 ## 開發
@@ -97,6 +99,6 @@ git tag v0.2.0 && git push origin v0.2.0
 ## 已知限制
 
 - 只支援 Windows 10/11
-- 所有翻譯引擎都需自備 API key，首次使用前請到設定頁填入
+- 所有翻譯引擎都需自備 API key，首次啟動時會引導填入
 - 超過 5000 字元的複製內容不觸發翻譯（避免大檔複製誤觸）
 - 翻譯彈窗顯示期間會暫時佔用 Esc 鍵（用來關閉彈窗；釘選時不佔用）

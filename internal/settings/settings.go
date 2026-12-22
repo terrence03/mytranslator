@@ -25,6 +25,8 @@ type Settings struct {
 	GeminiProjectID string `json:"geminiProjectId"`
 	// 翻譯彈窗的譯文字體大小（px），由彈窗調整
 	PopupFontSize int `json:"popupFontSize"`
+	// 已完成或略過首次啟動引導
+	Onboarded bool `json:"onboarded"`
 }
 
 // 彈窗字體大小的合理範圍
@@ -59,9 +61,14 @@ type Store struct {
 
 // Load 從磁碟讀設定；缺少的欄位用預設值，並套用舊值遷移。
 func Load() *Store {
-	s := Default() // 先填預設，JSON 缺的欄位保持預設（等同 serde(default)）
-	if _, err := file.Load(&s); err != nil {
+	s := Default()     // 先填預設，JSON 缺的欄位保持預設（等同 serde(default)）
+	s.Onboarded = true // 已有設定檔但沒有這個欄位：從舊版升級，不需要引導
+	found, err := file.Load(&s)
+	if err != nil {
 		s = Default()
+		s.Onboarded = true
+	} else if !found {
+		s.Onboarded = false
 	}
 	migrate(&s)
 	return &Store{s: s}

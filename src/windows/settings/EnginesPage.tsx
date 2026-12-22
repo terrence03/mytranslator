@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Browser } from "@wailsio/runtime";
 import {
   api,
-  errorMessage,
   type AppSettings,
   type EngineInfo,
   type UsageAccount,
@@ -11,15 +10,15 @@ import {
   Button,
   Card,
   ConfirmButton,
-  IDLE,
   LinkButton,
   Note,
   PageTitle,
   Row,
   StatusNote,
   inputClass,
-  type Status,
 } from "../../components/ui";
+import { ENGINE_DETAILS } from "./engineDetails";
+import { useApiKey } from "./useApiKey";
 import { UsagePanel } from "./UsagePanel";
 import { GEMINI, GOOGLE_CLOUD } from "../../lib/engines";
 import type { UsageStore } from "./usage";
@@ -29,27 +28,6 @@ const GEMINI_MODEL_SUGGESTIONS = [
   "gemini-flash-lite-latest",
   "gemini-3.5-flash",
 ];
-
-/** 各引擎的說明；新引擎沒有列在這裡也能設定 API key */
-const DETAILS: Record<
-  string,
-  { desc: string; keyHelp: string; keyLink: string; keyUrl: string; tip: string }
-> = {
-  [GOOGLE_CLOUD]: {
-    desc: "每月前 50 萬字元免費，專案需綁定帳單",
-    keyHelp: "先在專案啟用 Cloud Translation API，再到「API 和服務 → 憑證」建立 API key。",
-    keyLink: "開啟 Google Cloud",
-    keyUrl: "https://console.cloud.google.com/apis/library/translate.googleapis.com",
-    tip: "要確保不超額，請同時在 Google Cloud 的「配額」頁調低每日字元配額。",
-  },
-  [GEMINI]: {
-    desc: "可在 Google AI Studio 免費取得 API key",
-    keyHelp: "登入 Google 帳號，在 AI Studio 建立 API key。",
-    keyLink: "開啟 AI Studio",
-    keyUrl: "https://aistudio.google.com/apikey",
-    tip: "專案若已綁定帳單，會屬於付費層並依 token 計費。",
-  },
-};
 
 export function EnginesPage({
   settings,
@@ -83,7 +61,7 @@ export function EnginesPage({
 
   const cur = engines.find((e) => e.id === selected) ?? engines[0];
   if (!cur) return null;
-  const details = DETAILS[cur.id];
+  const details = ENGINE_DETAILS[cur.id];
 
   const statusOf = (e: EngineInfo) => {
     if (e.requiresKey && hasKey[e.id] === undefined) return "…";
@@ -206,47 +184,15 @@ function ApiKeyField({
   onValidated: () => void;
   help?: { keyHelp: string; keyLink: string; keyUrl: string };
 }) {
-  const [draft, setDraft] = useState("");
-  const [status, setStatus] = useState<Status>(IDLE);
-  // 驗證失敗可能只是斷線或額度用完，仍允許儲存
-  const [canForce, setCanForce] = useState(false);
-  const key = draft.trim();
-  const busy = status.kind === "busy";
-
-  const store = async (value: string, msg: string) => {
-    try {
-      await api.setApiKey(engineId, value);
-      onChange(value !== "");
-      setDraft("");
-      setCanForce(false);
-      setStatus({ kind: "ok", msg });
-    } catch (e) {
-      setStatus({ kind: "err", msg: errorMessage(e) });
-    }
-  };
-
-  const submit = async () => {
-    setCanForce(false);
-    setStatus({ kind: "busy", msg: "驗證中…" });
-    try {
-      await api.validateApiKey(engineId, key);
-    } catch (e) {
-      setStatus({ kind: "err", msg: errorMessage(e) });
-      setCanForce(key !== "");
-      return;
-    } finally {
-      onValidated();
-    }
-    if (key) await store(key, "驗證成功，已儲存");
-    else setStatus({ kind: "ok", msg: "驗證成功，目前的 key 可用" });
-  };
+  const field = useApiKey(engineId, onChange, onValidated);
+  const { key, status, busy } = field;
 
   return (
     <form
       className="space-y-2 px-5 py-4"
       onSubmit={(e) => {
         e.preventDefault();
-        void submit();
+        void field.submit();
       }}
     >
       <label htmlFor="api-key" className="block font-medium">
@@ -257,13 +203,9 @@ function ApiKeyField({
           id="api-key"
           type="password"
           autoComplete="off"
-          value={draft}
+          value={field.draft}
           disabled={busy}
-          onChange={(e) => {
-            setDraft(e.target.value);
-            setCanForce(false);
-            setStatus(IDLE);
-          }}
+          onChange={(e) => field.edit(e.target.value)}
           placeholder={hasKey ? "已設定，輸入新的 key 以更換" : "貼上 API key"}
           className={`${inputClass} basis-60 grow`}
         />
@@ -275,7 +217,7 @@ function ApiKeyField({
             label="移除"
             confirmLabel="確定移除"
             disabled={busy}
-            onConfirm={() => void store("", "已移除 API key")}
+            onConfirm={() => void field.store("", "已移除 API key")}
           />
         )}
       </div>
@@ -283,10 +225,10 @@ function ApiKeyField({
         status={status}
         idle="存放在 Windows 憑證管理員，不會以明文寫入磁碟。"
       />
-      {canForce && (
+      {field.canForce && (
         <LinkButton
           className="text-[13px]"
-          onClick={() => void store(key, "已儲存，但尚未驗證成功")}
+          onClick={() => void field.force()}
         >
           不驗證，直接儲存
         </LinkButton>

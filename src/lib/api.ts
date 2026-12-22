@@ -93,6 +93,8 @@ export interface AppSettings {
   geminiProjectId: string;
   /** 翻譯彈窗的譯文字體大小（px） */
   popupFontSize: number;
+  /** 已完成或略過首次啟動引導 */
+  onboarded: boolean;
 }
 
 export interface HotkeyStatus {
@@ -155,6 +157,10 @@ export const api = {
   setAutostart: (enabled: boolean) => App.SetAutostart(enabled),
   appVersion: () => App.AppVersion(),
   checkForUpdate: () => App.CheckForUpdate() as Promise<UpdateInfo>,
+  needsOnboarding: () => App.NeedsOnboarding(),
+  finishOnboarding: () => App.FinishOnboarding(),
+  /** 在游標旁顯示彈窗並翻譯 text */
+  previewPopup: (text: string) => App.PreviewPopup(text),
   hidePopup: () => App.HidePopup(),
   popupPinned: () => App.PopupPinned(),
   setPopupPinned: (pinned: boolean) => App.SetPopupPinned(pinned),

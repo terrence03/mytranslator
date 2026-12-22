@@ -158,16 +158,40 @@ func (a *App) ListEngines() []engine.Info { return a.registry.List() }
 
 func (a *App) GetSettings() settings.Settings { return a.settings.Get() }
 
-// UpdateSettings 由設定頁呼叫。彈窗字體大小只由 SetPopupFontSize 更新，
+// UpdateSettings 由設定頁呼叫。彈窗字體大小與引導狀態各有專用的方法更新，
 // 這裡保留目前的值，免得被設定頁的舊值蓋掉。
 func (a *App) UpdateSettings(s settings.Settings) error {
-	s.PopupFontSize = a.settings.Get().PopupFontSize
+	cur := a.settings.Get()
+	s.PopupFontSize, s.Onboarded = cur.PopupFontSize, cur.Onboarded
 	a.enabled.Store(s.HotkeyEnabled)
 	if a.onEnabledSync != nil {
 		a.onEnabledSync(s.HotkeyEnabled)
 	}
 	return a.settings.Set(s)
 }
+
+// NeedsOnboarding 回報是否顯示首次啟動引導：沒有完成過，也沒有任何引擎可用。
+func (a *App) NeedsOnboarding() bool {
+	if a.settings.Get().Onboarded {
+		return false
+	}
+	for _, e := range a.registry.List() {
+		if !e.RequiresKey || secret.Get(e.ID) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// FinishOnboarding 記住引導已完成或略過，之後不再自動顯示。
+func (a *App) FinishOnboarding() error {
+	s := a.settings.Get()
+	s.Onboarded = true
+	return a.settings.Set(s)
+}
+
+// PreviewPopup 在游標旁顯示彈窗並翻譯 text，供引導的「直接看效果」使用。
+func (a *App) PreviewPopup(text string) { a.popup.Show(text) }
 
 // SetPopupFontSize 儲存彈窗的譯文字體大小（px）。
 func (a *App) SetPopupFontSize(px int) error {

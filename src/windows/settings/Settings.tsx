@@ -6,11 +6,13 @@ import {
   type EngineInfo,
   type UsageAccount,
 } from "../../lib/api";
+import { Logo } from "../../components/Logo";
 import { applyTheme } from "../../lib/theme";
 import { AboutPage } from "./AboutPage";
 import { ActualUsagePage } from "./ActualUsagePage";
 import { EnginesPage } from "./EnginesPage";
 import { GeneralPage } from "./GeneralPage";
+import { Onboarding } from "./Onboarding";
 import { useUsage } from "./usage";
 
 type Tab = "general" | "engines" | "usage" | "about";
@@ -50,6 +52,7 @@ export default function Settings() {
   const [requested, setRequested] = useState<{ engine?: string; seq: number }>({
     seq: 0,
   });
+  const [onboarding, setOnboarding] = useState(false);
   const store = useUsage();
 
   const loadAccount = useCallback(
@@ -58,18 +61,25 @@ export default function Settings() {
   );
 
   useEffect(() => {
-    // 先取得服務帳號再顯示，避免閃過未連結的畫面
-    void loadAccount().then(() =>
-      api.getSettings().then(setSettings).catch(console.error),
-    );
+    // 先取得服務帳號與引導狀態再顯示，避免閃過錯誤的畫面
+    void Promise.all([
+      loadAccount(),
+      api.needsOnboarding().then(setOnboarding).catch(console.error),
+    ]).then(() => api.getSettings().then(setSettings).catch(console.error));
     api.listEngines().then(setEngines).catch(console.error);
   }, [loadAccount]);
+
+  const closeOnboarding = () => {
+    setOnboarding(false);
+    api.finishOnboarding().catch(console.error);
+  };
 
   useEffect(
     () =>
       Events.On("open-engine-settings", (event) => {
         setRequested((r) => ({ engine: event.data, seq: r.seq + 1 }));
         setTab("engines");
+        closeOnboarding();
       }),
     [],
   );
@@ -86,6 +96,24 @@ export default function Settings() {
     api.updateSettings(next).catch(console.error);
   };
 
+  if (onboarding) {
+    return (
+      <Onboarding
+        settings={settings}
+        update={update}
+        engines={engines}
+        onFinish={() => {
+          setTab("general");
+          closeOnboarding();
+        }}
+        onSkip={() => {
+          setTab("engines");
+          closeOnboarding();
+        }}
+      />
+    );
+  }
+
   return (
     <div className="flex h-full flex-col bg-bg font-ui text-sm leading-[22px] text-ink [color-scheme:light] sm:flex-row dark:[color-scheme:dark] [&_:focus-visible]:outline-2 [&_:focus-visible]:outline-offset-1 [&_:focus-visible]:outline-accent">
       <nav
@@ -93,18 +121,7 @@ export default function Settings() {
         className="flex shrink-0 gap-1 px-3 pt-3 sm:w-[184px] sm:flex-col sm:py-6"
       >
         <div className="hidden items-center gap-2.5 px-3 pb-5 sm:flex">
-          <svg
-            aria-hidden
-            viewBox="0 0 64 64"
-            className="size-[26px] text-accent"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="9"
-            strokeLinecap="round"
-          >
-            <path d="M35 17.5A17 17 0 1 0 35 46.5" opacity=".5" />
-            <path d="M54 17.5A17 17 0 1 0 54 46.5" />
-          </svg>
+          <Logo className="size-[26px] text-accent" />
           <span className="text-[15px] font-bold">MyTranslator</span>
         </div>
         {TABS.map((t) => (
@@ -166,7 +183,7 @@ export default function Settings() {
               engineName={(id) => engines.find((e) => e.id === id)?.name ?? id}
             />
           )}
-          {tab === "about" && <AboutPage />}
+          {tab === "about" && <AboutPage onShowOnboarding={() => setOnboarding(true)} />}
         </div>
       </main>
     </div>

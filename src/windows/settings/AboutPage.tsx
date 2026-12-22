@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { Browser } from "@wailsio/runtime";
 import { api, errorMessage, type UpdateInfo } from "../../lib/api";
-import { Button, IDLE, PageTitle, StatusNote, type Status } from "../../components/ui";
+import { Button, Card, IDLE, PageTitle, Row, StatusNote, type Status } from "../../components/ui";
 
-export function AboutPage() {
+export function AboutPage({ onShowOnboarding }: { onShowOnboarding: () => void }) {
   const [version, setVersion] = useState("");
   const [status, setStatus] = useState<Status>(IDLE);
   const [found, setFound] = useState<UpdateInfo | null>(null);
@@ -46,6 +46,11 @@ export function AboutPage() {
           </Button>
         </div>
       </section>
+      <Card>
+        <Row label="使用引導" note="重新設定引擎，並練習一次連按兩次 C。">
+          <Button onClick={onShowOnboarding}>再看一次</Button>
+        </Row>
+      </Card>
     </div>
   );
 }

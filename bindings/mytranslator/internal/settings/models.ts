@@ -34,4 +34,9 @@ export interface Settings {
      * 翻譯彈窗的譯文字體大小（px），由彈窗調整
      */
     "popupFontSize": number;
+
+    /**
+     * 已完成或略過首次啟動引導
+     */
+    "onboarded": boolean;
 }

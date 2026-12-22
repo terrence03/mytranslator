@@ -60,6 +60,23 @@ func TestInvalidPopupFontSizeFallsBack(t *testing.T) {
 	}
 }
 
+func TestOnboardedOnlyFalseForNewUsers(t *testing.T) {
+	dir := useTempDir(t)
+	if Load().Get().Onboarded {
+		t.Fatal("new user should see onboarding")
+	}
+	for raw, want := range map[string]bool{
+		`{"settings":{"targetLang":"ja"}}`: true, // 舊版設定檔
+		`{"settings":{"onboarded":false}}`: false,
+		`broken`:                           true,
+	} {
+		os.WriteFile(filepath.Join(dir, "settings.json"), []byte(raw), 0o644)
+		if got := Load().Get().Onboarded; got != want {
+			t.Errorf("%s: got %v", raw, got)
+		}
+	}
+}
+
 func TestSetPersists(t *testing.T) {
 	useTempDir(t)
 	st := Load()

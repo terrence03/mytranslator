@@ -90,10 +90,42 @@ func TestTranslateChars(t *testing.T) {
 	}
 }
 
-func TestNoSeriesMeansZero(t *testing.T) {
-	m := seriesSums{}
-	if next, err := m.add([]byte(`{}`)); err != nil || next != "" || total(m.byModel()) != 0 {
-		t.Fatalf("got %v, %v", m, err)
+func TestGeminiDailyLimits(t *testing.T) {
+	raw, _ := testKeyJSON(t)
+	serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			w.Write([]byte(`{"access_token":"tok","expires_in":3600}`))
+			return
+		}
+		point := func(at, n string) string {
+			return `{"interval":{"endTime":"2026-12-` + at + `T00:00:00Z"},"value":{"int64Value":"` + n + `"}}`
+		}
+		series := func(model, limit string, points ...string) string {
+			return `{"metric":{"labels":{"model":"` + model + `","limit_name":"` + limit + `"}},"points":[` + strings.Join(points, ",") + `]}`
+		}
+		const unlimited = "9223372036854775807"
+		switch f := r.URL.Query().Get("filter"); {
+		case strings.Contains(f, "free_tier_requests/limit"):
+			w.Write([]byte(`{"timeSeries":[` + strings.Join([]string{
+				series("a", "RequestsPerMinute", point("20", "15")),
+				series("a", "RequestsPerDay", point("20", "20"), point("18", "250")), // 取最新
+				series("a", "RequestsPerDayPerUser", point("20", unlimited)),
+				series("upgraded", "RequestsPerDay", point("16", "20")),
+			}, ",") + `]}`))
+		case strings.Contains(f, "generate_requests_per_model/limit"):
+			w.Write([]byte(`{"timeSeries":[` + series("upgraded", "RequestsPerMinute", point("21", "4000")) + `]}`))
+		default:
+			w.Write([]byte(`{}`))
+		}
+	})
+	c, _ := Parse(raw)
+	got, err := c.GeminiDailyLimits(context.Background(), "p", time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC))
+	if err != nil || len(got) != 2 || got["a"].Max != 20 || got["a"].At.Day() != 20 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	// 升級到沒有每日上限的付費層後，不沿用免費層的數字
+	if got["upgraded"].Max != 0 || got["upgraded"].At.Day() != 21 {
+		t.Fatalf("got %+v", got["upgraded"])
 	}
 }
 

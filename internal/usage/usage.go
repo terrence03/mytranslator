@@ -50,13 +50,34 @@ type EngineUsage struct {
 	GoogleMonthTokens uint64 `json:"googleMonthTokens"`
 	// 模型別名（如 gemini-flash-lite-latest）對應的實際模型，Google 端以後者計數
 	ModelAliases map[string]string `json:"modelAliases"`
+	// 自動取得的各模型每日請求上限。只用於顯示與提醒，不擋請求：
+	// Google 調高額度時，過時的數字才不會誤擋
+	ModelLimits map[string]ModelLimit `json:"modelLimits"`
 }
+
+// ModelLimit 是從 Google 取得的每日請求上限。
+type ModelLimit struct {
+	Max uint64 `json:"max"`
+	// Google 提供這個數字的時間（Unix 毫秒）
+	At int64 `json:"at"`
+	// LimitFromError 或 LimitFromGoogle
+	Source string `json:"source"`
+}
+
+const (
+	// LimitFromError：額度用完時的錯誤回應所附
+	LimitFromError = "error"
+	// LimitFromGoogle：以服務帳號查詢
+	LimitFromGoogle = "google"
+)
 
 // Sent 是一次翻譯消耗的用量。
 type Sent struct {
 	Chars, Tokens, Requests uint64
 	// 設定的模型名稱，以及回應中的實際模型（可為空）；非 LLM 引擎留空
 	Model, ResolvedModel string
+	// 請求失敗但仍計入額度
+	Failed bool
 }
 
 // chars 是用來比對上限的本月字元數。實際值理應不小於本機計數；若較小
@@ -109,13 +130,7 @@ func (u *EngineUsage) add(s Sent) string {
 	if s.Model == "" {
 		return ""
 	}
-	// 只有「-latest」是會指向其他模型的別名；其餘名稱以設定值為準
-	if strings.HasSuffix(s.Model, "-latest") && s.ResolvedModel != "" {
-		if u.ModelAliases == nil {
-			u.ModelAliases = map[string]string{}
-		}
-		u.ModelAliases[s.Model] = s.ResolvedModel
-	}
+	u.learnAlias(s.Model, s.ResolvedModel)
 	model := u.resolve(s.Model)
 	if u.DayModels == nil {
 		u.DayModels = map[string]uint64{}
@@ -126,6 +141,10 @@ func (u *EngineUsage) add(s Sent) string {
 			u.GoogleDayModels = map[string]uint64{}
 		}
 		u.GoogleDayModels[model] += s.Requests
+	}
+	// 超過上限仍成功，代表 Google 已調高額度，丟掉過時的數字
+	if l, ok := u.ModelLimits[model]; ok && !s.Failed && u.requests(model) > l.Max {
+		delete(u.ModelLimits, model)
 	}
 	return model
 }
@@ -319,9 +338,56 @@ func Record(engineID, engineName string, s settings.Settings, sent Sent) string 
 	all[engineID] = u
 	_ = file.Save(all)
 	if l, ok := LimitFor(engineID, s); ok {
-		return Warning(u, l, engineName)
+		if w := Warning(u, l, engineName); w != "" {
+			return w
+		}
+	}
+	if l, ok := u.ModelLimits[model]; ok && model != "" {
+		return Warning(u, Limit{Kind: DailyRequests, Max: l.Max, Model: model}, engineName)
 	}
 	return ""
+}
+
+// LearnLimit 記住額度用完時 Google 回報的每日請求上限。configured 是設定的模型，
+// actual 是回報中的模型（可為空）。
+func LearnLimit(engineID, configured, actual string, limit uint64) {
+	if limit == 0 || configured == "" {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	t := now()
+	all := loadAll()
+	u := all[engineID]
+	u.roll(PeriodAt(t))
+	u.learnAlias(configured, actual)
+	model := u.resolve(configured)
+	u.setLimit(model, ModelLimit{Max: limit, At: t.UnixMilli(), Source: LimitFromError})
+	// 額度已用完，代表今天至少用了這麼多（可能來自其他電腦）
+	if u.DayModels == nil {
+		u.DayModels = map[string]uint64{}
+	}
+	u.DayModels[model] = max(u.DayModels[model], limit)
+	all[engineID] = u
+	_ = file.Save(all)
+}
+
+func (u *EngineUsage) setLimit(model string, l ModelLimit) {
+	if u.ModelLimits == nil {
+		u.ModelLimits = map[string]ModelLimit{}
+	}
+	u.ModelLimits[model] = l
+}
+
+// learnAlias 只有「-latest」是會指向其他模型的別名；其餘名稱以設定值為準。
+func (u *EngineUsage) learnAlias(configured, actual string) {
+	if !strings.HasSuffix(configured, "-latest") || actual == "" {
+		return
+	}
+	if u.ModelAliases == nil {
+		u.ModelAliases = map[string]string{}
+	}
+	u.ModelAliases[configured] = actual
 }
 
 // ApplyGoogle 併入 Google 端的實際值：chars 是本月初到 until 為止的字元數，
@@ -376,6 +442,28 @@ func ApplyGoogleRequests(engineID string, models map[string]uint64, monthTokens 
 	return file.Save(all)
 }
 
+// ApplyGoogleLimits 併入以服務帳號查到的每日上限；Max 為 0 表示該模型沒有每日上限。
+// 比已知數字舊的資料會略過。
+func ApplyGoogleLimits(engineID string, limits map[string]ModelLimit) error {
+	mu.Lock()
+	defer mu.Unlock()
+	all := loadAll()
+	u := all[engineID]
+	for m, l := range limits {
+		if old, ok := u.ModelLimits[m]; ok && old.At > l.At {
+			continue
+		}
+		if l.Max == 0 {
+			delete(u.ModelLimits, m)
+			continue
+		}
+		l.Source = LimitFromGoogle
+		u.setLimit(m, l)
+	}
+	all[engineID] = u
+	return file.Save(all)
+}
+
 // ClearGoogle 移除同步到的實際值，回到只用本機估算。
 func ClearGoogle(engineID string) {
 	mu.Lock()
@@ -387,6 +475,11 @@ func ClearGoogle(engineID string) {
 	u.GoogleDayModels = nil
 	u.DaySyncedAt = 0
 	u.GoogleMonthTokens = 0
+	for m, l := range u.ModelLimits {
+		if l.Source == LimitFromGoogle {
+			delete(u.ModelLimits, m)
+		}
+	}
 	all[engineID] = u
 	_ = file.Save(all)
 }

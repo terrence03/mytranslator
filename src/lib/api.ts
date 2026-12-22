@@ -28,6 +28,16 @@ export interface EngineUsage {
   googleMonthTokens: number;
   /** 模型別名對應的實際模型 */
   modelAliases: Record<string, string> | null;
+  /** 自動取得的各模型每日請求上限，只用於顯示與提醒 */
+  modelLimits: Record<string, ModelLimit> | null;
+}
+
+export interface ModelLimit {
+  max: number;
+  /** Google 提供這個數字的時間（Unix 毫秒） */
+  at: number;
+  /** error：額度用完時的錯誤回應；google：以服務帳號查詢 */
+  source: string;
 }
 
 /** 查詢實際用量的服務帳號；未匯入時欄位為空字串 */

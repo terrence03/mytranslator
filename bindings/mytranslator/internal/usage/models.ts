@@ -53,4 +53,27 @@ export interface EngineUsage {
      * 模型別名（如 gemini-flash-lite-latest）對應的實際模型，Google 端以後者計數
      */
     "modelAliases": { [_ in string]?: string } | null;
+
+    /**
+     * 自動取得的各模型每日請求上限。只用於顯示與提醒，不擋請求：
+     * Google 調高額度時，過時的數字才不會誤擋
+     */
+    "modelLimits": { [_ in string]?: ModelLimit } | null;
+}
+
+/**
+ * ModelLimit 是從 Google 取得的每日請求上限。
+ */
+export interface ModelLimit {
+    "max": number;
+
+    /**
+     * Google 提供這個數字的時間（Unix 毫秒）
+     */
+    "at": number;
+
+    /**
+     * LimitFromError 或 LimitFromGoogle
+     */
+    "source": string;
 }

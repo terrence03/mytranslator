@@ -70,6 +70,9 @@ func geminiResponse(r httpResult) (Response, error) {
 	case r.status == 401 || r.status == 403:
 		return Response{}, keyError{errInvalidKey(r.status)}
 	case r.status == 429:
+		if q := parseQuotaError(r.body); q != nil {
+			return Response{}, q
+		}
 		return Response{}, ErrRateLimited
 	case r.status < 200 || r.status >= 300:
 		detail := apiErrorMessage(r.body)

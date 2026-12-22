@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -102,37 +103,145 @@ func (c *Client) TranslateChars(ctx context.Context, start, end time.Time) (uint
 	return total(m), err
 }
 
+// geminiRequestMetrics 是各付費層級的請求數指標；一個請求只會記在專案當時所屬的層級。
+var geminiRequestMetrics = []string{
+	"generate_content_free_tier_requests",
+	"generate_content_free_plus_tier_request_count",
+	"generate_requests_per_model", // 付費第 1 層
+	"generate_content_paid_tier_2_requests",
+	"generate_content_paid_tier_3_requests",
+}
+
+var geminiInputTokenMetrics = []string{
+	"generate_content_free_tier_input_token_count",
+	"generate_content_free_plus_tier_input_token_count",
+	"generate_content_paid_tier_input_token_count",
+	"generate_content_paid_tier_2_input_token_count",
+	"generate_content_paid_tier_3_input_token_count",
+}
+
+func geminiFilter(metric string) string {
+	return `metric.type="generativelanguage.googleapis.com/` + metric + `"`
+}
+
 // GeminiRequests 回傳 project 在 [start, end) 期間各模型計入額度的請求數。
 func (c *Client) GeminiRequests(ctx context.Context, project string, start, end time.Time) (map[string]uint64, error) {
-	return c.sumMetrics(ctx, project, start, end,
-		"quota/generate_content_free_tier_requests/usage",
-		"quota/generate_content_free_plus_tier_request_count/usage",
-		"quota/generate_requests_per_model/usage") // 付費層
+	var filters []string
+	for _, m := range geminiRequestMetrics {
+		filters = append(filters, geminiFilter("quota/"+m+"/usage"))
+	}
+	return c.sumAll(ctx, project, start, end, filters)
 }
 
 // GeminiTokens 回傳 project 在 [start, end) 期間所有模型的輸入與輸出 token 總數。
 func (c *Client) GeminiTokens(ctx context.Context, project string, start, end time.Time) (uint64, error) {
-	m, err := c.sumMetrics(ctx, project, start, end,
-		"quota/generate_content_free_tier_input_token_count/usage",
-		"quota/generate_content_free_plus_tier_input_token_count/usage",
-		"quota/generate_content_paid_tier_input_token_count/usage",
-		"generate_content_usage_output_token_count")
+	filters := []string{geminiFilter("generate_content_usage_output_token_count")}
+	for _, m := range geminiInputTokenMetrics {
+		filters = append(filters, geminiFilter("quota/"+m+"/usage"))
+	}
+	m, err := c.sumAll(ctx, project, start, end, filters)
 	return total(m), err
 }
 
-// sumMetrics 加總多個 Gemini 指標：每個請求只會記在專案當時所屬層級的指標。
-func (c *Client) sumMetrics(ctx context.Context, project string, start, end time.Time, metrics ...string) (map[string]uint64, error) {
+func (c *Client) sumAll(ctx context.Context, project string, start, end time.Time, filters []string) (map[string]uint64, error) {
+	results, err := queryAll(filters, func(f string) (map[string]uint64, error) {
+		return c.sumByModel(ctx, project, f, start, end)
+	})
+	if err != nil {
+		return nil, err
+	}
 	out := map[string]uint64{}
-	for _, name := range metrics {
-		m, err := c.sumByModel(ctx, project, `metric.type="generativelanguage.googleapis.com/`+name+`"`, start, end)
-		if err != nil {
-			return nil, err
-		}
+	for _, m := range results {
 		for k, n := range m {
 			out[k] += n
 		}
 	}
 	return out, nil
+}
+
+// queryAll 同時送出多個查詢，結果順序與輸入相同；任一失敗即回傳錯誤。
+func queryAll[T any](in []string, f func(string) (T, error)) ([]T, error) {
+	out, errs := make([]T, len(in)), make([]error, len(in))
+	var wg sync.WaitGroup
+	for i, x := range in {
+		wg.Go(func() { out[i], errs[i] = f(x) })
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// DailyLimit 是某模型的每日請求上限；Max 為 0 表示沒有每日上限。
+type DailyLimit struct {
+	Max uint64
+	At  time.Time
+}
+
+// limitLookback：上限只在模型有用量時才會寫入指標，往回找一段時間取最新的一筆
+const limitLookback = 7 * 24 * time.Hour
+
+// GeminiDailyLimits 回傳 project 近期用過的各模型目前的每日請求上限。
+func (c *Client) GeminiDailyLimits(ctx context.Context, project string, now time.Time) (map[string]DailyLimit, error) {
+	tiers, err := queryAll(geminiRequestMetrics, func(m string) (map[string]DailyLimit, error) {
+		sum := tierLimits{}
+		err := c.query(ctx, project, geminiFilter("quota/"+m+"/limit"), now.Add(-limitLookback), now, sum.add)
+		return sum.daily(), err
+	})
+	if err != nil {
+		return nil, err
+	}
+	// 專案換過層級時，以最近有紀錄的層級為準
+	out := map[string]DailyLimit{}
+	for _, tier := range tiers {
+		for m, l := range tier {
+			if old, ok := out[m]; !ok || l.At.After(old.At) {
+				out[m] = l
+			}
+		}
+	}
+	return out, nil
+}
+
+// tierLimits 是單一層級中，各模型、各 limit_name 最新的上限。
+type tierLimits map[string]map[string]DailyLimit
+
+func (t tierLimits) add(s series) error {
+	l := s.Metric.Labels
+	for _, p := range s.Points {
+		n, err := strconv.ParseUint(p.Value.Int64Value, 10, 64)
+		if err != nil {
+			return errBadShape
+		}
+		if t[l.Model] == nil {
+			t[l.Model] = map[string]DailyLimit{}
+		}
+		if old, ok := t[l.Model][l.LimitName]; !ok || p.Interval.EndTime.After(old.At) {
+			t[l.Model][l.LimitName] = DailyLimit{n, p.Interval.EndTime}
+		}
+	}
+	return nil
+}
+
+func (t tierLimits) daily() map[string]DailyLimit {
+	out := map[string]DailyLimit{}
+	for model, limits := range t {
+		var d DailyLimit
+		for name, l := range limits {
+			if l.At.After(d.At) {
+				d.At = l.At
+			}
+			// 最大的 int64 代表不限制
+			if strings.Contains(name, "PerDay") && l.Max < math.MaxInt64 && (d.Max == 0 || l.Max < d.Max) {
+				d.Max = l.Max
+			}
+		}
+		out[model] = d
+	}
+	return out
 }
 
 func total(m map[string]uint64) (sum uint64) {
@@ -144,46 +253,81 @@ func total(m map[string]uint64) (sum uint64) {
 
 // sumByModel 查詢單一指標在期間內的總和，依 model 標籤分組（沒有該標籤的歸在 ""）。
 func (c *Client) sumByModel(ctx context.Context, project, filter string, start, end time.Time) (map[string]uint64, error) {
+	sums := seriesSums{}
+	err := c.query(ctx, project, filter, start, end, sums.add)
+	return sums.byModel(), err
+}
+
+// query 查詢單一指標的原始資料，逐一交給 add。
+//
+// 不用伺服器端的 aggregation：把整個月合併成單一 alignmentPeriod 時，
+// 實測會混入 start 之前的用量。
+func (c *Client) query(ctx context.Context, project, filter string, start, end time.Time, add func(series) error) error {
 	start, end = start.UTC().Truncate(time.Minute), end.UTC().Truncate(time.Minute)
 	if !end.After(start) {
-		return nil, nil
+		return nil
 	}
 	token, err := c.accessToken(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	// 取原始資料自行加總，不用伺服器端的 aggregation：把整個月合併成單一
-	// alignmentPeriod 時，實測會混入 start 之前的用量
 	q := url.Values{
 		"filter":             {filter},
 		"interval.startTime": {start.Format(time.RFC3339)},
 		"interval.endTime":   {end.Format(time.RFC3339)},
-		"fields":             {"timeSeries(metric/labels,points/value),nextPageToken"},
+		"fields":             {"timeSeries(metric/labels,points(interval/endTime,value)),nextPageToken"},
 	}
-	sums := seriesSums{}
 	for {
-		next, err := c.page(ctx, token, project, q, sums)
+		page, err := c.page(ctx, token, project, q)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if next == "" {
-			return sums.byModel(), nil
+		for _, s := range page.TimeSeries {
+			if err := add(s); err != nil {
+				return err
+			}
 		}
-		q.Set("pageToken", next)
+		if page.NextPageToken == "" {
+			return nil
+		}
+		q.Set("pageToken", page.NextPageToken)
 	}
 }
 
-// page 讀取一頁結果累加到 sums，回傳下一頁的 token。
-func (c *Client) page(ctx context.Context, token, project string, q url.Values, sums seriesSums) (string, error) {
+type series struct {
+	Metric struct {
+		Labels struct {
+			Model     string `json:"model"`
+			LimitName string `json:"limit_name"`
+		} `json:"labels"`
+	} `json:"metric"`
+	Points []struct {
+		Interval struct {
+			EndTime time.Time `json:"endTime"`
+		} `json:"interval"`
+		Value struct {
+			Int64Value string `json:"int64Value"`
+		} `json:"value"`
+	} `json:"points"`
+}
+
+type seriesPage struct {
+	TimeSeries    []series `json:"timeSeries"`
+	NextPageToken string   `json:"nextPageToken"`
+}
+
+var errBadShape = errors.New("用量查詢回應格式異常")
+
+func (c *Client) page(ctx context.Context, token, project string, q url.Values) (seriesPage, error) {
 	u := monitoringURL + "/v3/projects/" + url.PathEscape(project) + "/timeSeries?" + q.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return "", err
+		return seriesPage{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	status, body, err := do(req)
 	if err != nil {
-		return "", err
+		return seriesPage{}, err
 	}
 	if status != http.StatusOK {
 		if status == http.StatusUnauthorized {
@@ -191,48 +335,31 @@ func (c *Client) page(ctx context.Context, token, project string, q url.Values, 
 			c.token = ""
 			c.mu.Unlock()
 		}
-		return "", monitoringError(project, status, body)
+		return seriesPage{}, monitoringError(project, status, body)
 	}
-	return sums.add(body)
+	var p seriesPage
+	if json.Unmarshal(body, &p) != nil {
+		return seriesPage{}, errBadShape
+	}
+	return p, nil
 }
 
 // seriesSums 是各模型、各 limit_name 的總和。
 type seriesSums map[string]map[string]uint64
 
-func (t seriesSums) add(body []byte) (nextPage string, err error) {
-	var r struct {
-		TimeSeries []struct {
-			Metric struct {
-				Labels struct {
-					Model     string `json:"model"`
-					LimitName string `json:"limit_name"`
-				} `json:"labels"`
-			} `json:"metric"`
-			Points []struct {
-				Value struct {
-					Int64Value string `json:"int64Value"`
-				} `json:"value"`
-			} `json:"points"`
-		} `json:"timeSeries"`
-		NextPageToken string `json:"nextPageToken"`
+func (t seriesSums) add(s series) error {
+	l := s.Metric.Labels
+	if t[l.Model] == nil {
+		t[l.Model] = map[string]uint64{}
 	}
-	if err := json.Unmarshal(body, &r); err != nil {
-		return "", errors.New("用量查詢回應格式異常")
-	}
-	for _, s := range r.TimeSeries {
-		l := s.Metric.Labels
-		if t[l.Model] == nil {
-			t[l.Model] = map[string]uint64{}
+	for _, p := range s.Points {
+		n, err := strconv.ParseUint(p.Value.Int64Value, 10, 64)
+		if err != nil {
+			return errBadShape
 		}
-		for _, p := range s.Points {
-			n, err := strconv.ParseUint(p.Value.Int64Value, 10, 64)
-			if err != nil {
-				return "", errors.New("用量查詢回應格式異常")
-			}
-			t[l.Model][l.LimitName] += n
-		}
+		t[l.Model][l.LimitName] += n
 	}
-	return r.NextPageToken, nil
+	return nil
 }
 
 // byModel 同一筆用量會依各個 limit_name（每分鐘、每日…）重複列出，

@@ -7,6 +7,7 @@ import {
   type EngineInfo,
   type EngineUsage,
   type HotkeyStatus,
+  type ModelLimit,
   type UsageAccount,
 } from "../../lib/api";
 import { applyTheme, type ThemeMode } from "../../lib/theme";
@@ -183,8 +184,7 @@ export default function Settings() {
             syncError={usageSync.errors.gemini}
           />
           <p className="text-xs text-zinc-500">
-            可到 Google AI Studio 免費取得 API key。免費層每個模型的每日請求上限約
-            500 次（以 AI Studio 的 Rate Limit 頁面為準）；專案若已綁定帳單則屬付費層，會依
+            可到 Google AI Studio 免費取得 API key。專案若已綁定帳單則屬付費層，會依
             token 計費。
           </p>
         </Section>
@@ -647,7 +647,15 @@ function UsageField({
         )
       : [];
   const unit = isChars ? "字元" : "次";
-  const ratio = limit > 0 ? Math.min(used / limit, 1) : 0;
+  const autoLimit = isChars
+    ? undefined
+    : usage?.modelLimits?.[usage.modelAliases?.[model] ?? model];
+  // 自訂上限與自動取得的上限都有時，以先達到的為準
+  const max =
+    limit > 0 && autoLimit
+      ? Math.min(limit, autoLimit.max)
+      : limit || autoLimit?.max || 0;
+  const ratio = max > 0 ? Math.min(used / max, 1) : 0;
   const barColor =
     ratio >= 1 ? "bg-red-500" : ratio >= 0.8 ? "bg-amber-500" : "bg-emerald-500";
 
@@ -657,10 +665,10 @@ function UsageField({
         <div className="flex items-center gap-3">
           <span className="text-sm text-zinc-700 tabular-nums dark:text-zinc-300">
             {nf.format(used)}
-            {limit > 0 ? ` / ${nf.format(limit)}` : ""} {unit}
-            {limit > 0 && (
+            {max > 0 ? ` / ${nf.format(max)}` : ""} {unit}
+            {max > 0 && (
               <span className="text-zinc-500">
-                （剩 {nf.format(Math.max(limit - used, 0))}）
+                （剩 {nf.format(Math.max(max - used, 0))}）
               </span>
             )}
           </span>
@@ -673,7 +681,7 @@ function UsageField({
           </button>
         </div>
       </Field>
-      {limit > 0 && (
+      {max > 0 && (
         <div className="h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
           <div
             className={`h-full ${barColor} transition-all`}
@@ -722,7 +730,15 @@ function UsageField({
           本機本月累計 {nf.format(usage.monthTokens)} tokens
         </p>
       )}
-      <Field label={isChars ? "每月上限（字元）" : "每日請求上限"}>
+      {usage && (
+        <UsageExplanation
+          isChars={isChars}
+          synced={!estimated}
+          autoLimit={autoLimit}
+          customLimit={limit}
+        />
+      )}
+      <Field label={isChars ? "每月上限（字元）" : "自訂每日上限"}>
         <div className="flex items-center gap-2">
           <input
             type="number"
@@ -742,6 +758,104 @@ function UsageField({
       </Field>
     </div>
   );
+}
+
+/** 可展開的補充說明：已用、上限、剩餘各是怎麼來的 */
+function UsageExplanation({
+  isChars,
+  synced,
+  autoLimit,
+  customLimit,
+}: {
+  isChars: boolean;
+  synced: boolean;
+  autoLimit?: ModelLimit;
+  customLimit: number;
+}) {
+  const source = synced
+    ? "Google 記錄的整個專案用量，加上最近幾分鐘這台電腦的用量"
+    : "這台電腦的 MyTranslator 自行累計，不含其他電腦或程式";
+  const rows: [string, React.ReactNode][] = isChars
+    ? [
+        ["已用", `${source}。空白與標點也算字元。`],
+        [
+          "上限",
+          "你在下方自訂的數字，預設為每月免費額度 50 萬字元。達到後 App 會停止送出翻譯。",
+        ],
+        ["剩餘", "上限 − 已用。每月 1 日太平洋時間零時重新計算。"],
+      ]
+    : [
+        [
+          "已用",
+          `${source}。只計算目前選擇的模型；失敗後重試也各算一次，因過於頻繁被拒（429）的不算。`,
+        ],
+        ["上限", <DailyLimitSource autoLimit={autoLimit} custom={customLimit} />],
+        [
+          "剩餘",
+          `上限 − 已用。每天太平洋時間零時重新計算，也就是你的 ${nextPacificMidnight()}。`,
+        ],
+      ];
+  return (
+    <details className="text-xs text-zinc-500">
+      <summary className="w-fit cursor-pointer select-none hover:text-zinc-700 dark:hover:text-zinc-300">
+        怎麼計算的？
+      </summary>
+      <dl className="mt-2 space-y-1.5 rounded-md bg-zinc-100 px-3 py-2 leading-relaxed dark:bg-zinc-800/60">
+        {rows.map(([term, text]) => (
+          <div key={term} className="flex gap-2">
+            <dt className="shrink-0 font-medium">{term}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
+}
+
+function DailyLimitSource({
+  autoLimit,
+  custom,
+}: {
+  autoLimit?: ModelLimit;
+  custom: number;
+}) {
+  return (
+    <>
+      {autoLimit
+        ? `Google 給這個模型的上限是每日 ${nf.format(autoLimit.max)} 次，` +
+          (autoLimit.source === "google"
+            ? `由 App 向 Google 查到（${syncTime(autoLimit.at)} 的紀錄）。`
+            : `來自 ${syncTime(autoLimit.at)} 額度用完時 Google 的回覆，當天的已用次數也會補到上限。`) +
+          "數字會自動更新，只用來顯示與提醒，不會擋下翻譯。"
+        : "Google 給的上限尚未取得。當日額度第一次用完時，Google 會回覆上限，App 會自動記住；付費層可能沒有每日上限。"}
+      {custom > 0 &&
+        `另有你自訂的 ${nf.format(custom)} 次，達到後 App 會停止送出翻譯。`}
+      <button
+        onClick={() =>
+          void Browser.OpenURL("https://aistudio.google.com/rate-limit")
+        }
+        className="ml-1 underline hover:text-zinc-700 dark:hover:text-zinc-300"
+      >
+        到 AI Studio 查看目前額度
+      </button>
+    </>
+  );
+}
+
+/** 下一次太平洋時間零時，以使用者的時區顯示 */
+function nextPacificMidnight(): string {
+  const now = new Date();
+  const pacific = new Date(
+    now.toLocaleString("en-US", { timeZone: "America/Los_Angeles" }),
+  );
+  const elapsed =
+    (pacific.getHours() * 60 + pacific.getMinutes()) * 60 + pacific.getSeconds();
+  const next = new Date(now.getTime() + (86400 - elapsed) * 1000);
+  return next.toLocaleTimeString("zh-TW", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
 }
 
 function Section({

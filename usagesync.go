@@ -180,7 +180,18 @@ func syncGemini(ctx context.Context, c *googleusage.Client, project string) erro
 	if err != nil {
 		return err
 	}
-	return usage.ApplyGoogleRequests(geminiID, models, tokens, until)
+	if err := usage.ApplyGoogleRequests(geminiID, models, tokens, until); err != nil {
+		return err
+	}
+	daily, err := c.GeminiDailyLimits(ctx, project, now)
+	if err != nil {
+		return err
+	}
+	limits := map[string]usage.ModelLimit{}
+	for m, l := range daily {
+		limits[m] = usage.ModelLimit{Max: l.Max, At: l.At.UnixMilli()}
+	}
+	return usage.ApplyGoogleLimits(geminiID, limits)
 }
 
 func (u *usageSync) run(current func() settings.Settings) {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -192,7 +193,11 @@ func (a *App) ValidateAPIKey(ctx context.Context, engineID, key string) error {
 // recordUsage 記錄一次翻譯的用量，回傳接近上限的提醒。
 // 失敗的請求只在引擎回報仍計入額度時記錄請求數。
 func (a *App) recordUsage(e engine.Engine, s settings.Settings, chars uint64, res engine.Response, err error) string {
-	sent := usage.Sent{Requests: res.Requests}
+	var quota *engine.QuotaError
+	if errors.As(err, &quota) {
+		usage.LearnLimit(e.ID(), s.GeminiModel, quota.Model, quota.DailyRequests)
+	}
+	sent := usage.Sent{Requests: res.Requests, Failed: err != nil}
 	if err == nil {
 		sent.Chars, sent.Tokens = chars, res.Tokens
 		sent.Requests = max(res.Requests, 1)

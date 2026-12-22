@@ -289,3 +289,70 @@ func TestDayStart(t *testing.T) {
 		}
 	}
 }
+
+func TestLearnedLimitWarnsButNeverBlocks(t *testing.T) {
+	setup(t, utc(2026, 12, 10, 12, 0))
+	s := settings.Default() // 沒有自訂上限
+	s.GeminiModel = "flash-latest"
+	one := Sent{Requests: 1, Model: "flash-latest", ResolvedModel: "flash-9"}
+	Record("gemini", "G", s, one)
+	LearnLimit("gemini", "flash-latest", "flash-9", 20)
+	u := Get("gemini")
+	if l := u.ModelLimits["flash-9"]; l.Max != 20 || l.Source != LimitFromError || l.At == 0 {
+		t.Fatalf("got %+v", u)
+	}
+	if u.DayModels["flash-9"] != 20 { // 其他電腦用掉的也算在內
+		t.Fatalf("got %+v", u.DayModels)
+	}
+	if err := CheckLimit("gemini", "G", s, 1); err != nil {
+		t.Fatalf("learned limits must not block: %v", err)
+	}
+	// 失敗的請求不能證明額度已調高
+	Record("gemini", "G", s, Sent{Requests: 1, Model: "flash-latest", Failed: true})
+	if _, ok := Get("gemini").ModelLimits["flash-9"]; !ok {
+		t.Fatal("limit should be kept")
+	}
+	if w := Record("gemini", "G", s, one); w != "" {
+		t.Fatalf("stale limit should not warn: %q", w)
+	}
+	if _, ok := Get("gemini").ModelLimits["flash-9"]; ok {
+		t.Fatal("stale limit should be dropped after a success beyond it")
+	}
+}
+
+func TestLearnedLimitSurvivesNextDayAndWarns(t *testing.T) {
+	at := setup(t, utc(2026, 12, 10, 12, 0))
+	s := settings.Default()
+	s.GeminiModel = "m"
+	LearnLimit("gemini", "m", "", 5)
+	*at = utc(2026, 12, 11, 12, 0)
+	if w := Record("gemini", "G", s, Sent{Requests: 3, Model: "m"}); w != "" {
+		t.Fatalf("got %q", w)
+	}
+	if w := Record("gemini", "G", s, Sent{Requests: 1, Model: "m"}); !strings.Contains(w, "4 / 5") {
+		t.Fatalf("got %q", w)
+	}
+}
+
+func TestApplyGoogleLimitsKeepsNewest(t *testing.T) {
+	setup(t, utc(2026, 12, 10, 12, 0))
+	LearnLimit("gemini", "a", "", 20)
+	LearnLimit("gemini", "b", "", 20)
+	LearnLimit("gemini", "c", "", 20)
+	at := utc(2026, 12, 10, 12, 0).UnixMilli()
+	if err := ApplyGoogleLimits("gemini", map[string]ModelLimit{
+		"a": {Max: 500, At: at + 1}, // 較新
+		"b": {Max: 500, At: at - 1}, // 較舊
+		"c": {Max: 0, At: at + 1},   // 已改為沒有每日上限
+	}); err != nil {
+		t.Fatal(err)
+	}
+	l := Get("gemini").ModelLimits
+	if l["a"].Max != 500 || l["a"].Source != LimitFromGoogle || l["b"].Max != 20 || len(l) != 2 {
+		t.Fatalf("got %+v", l)
+	}
+	ClearGoogle("gemini")
+	if l := Get("gemini").ModelLimits; len(l) != 1 || l["b"].Max != 20 {
+		t.Fatalf("got %+v", l)
+	}
+}

@@ -86,6 +86,8 @@ Section "Uninstall"
   Sleep 800
 
   Delete "$INSTDIR\${PRODUCT}.exe"
+  Delete "$INSTDIR\${PRODUCT}.exe.old" ; 程式內更新留下的檔案
+  Delete "$INSTDIR\${PRODUCT}.exe.new"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${PRODUCT}.lnk"

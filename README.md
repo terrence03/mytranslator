@@ -19,6 +19,7 @@ Windows 桌面翻譯工具。在任何應用中選取文字後快速按兩次 `C
 - API key 與服務帳號金鑰儲存於 Windows 憑證管理員
 - 首次啟動時引導選擇引擎、填入 API key 並試用一次（可在設定的「關於」頁再看一次）
 - 淺色、深色主題與可自訂的主題顏色
+- 程式內更新：在「關於」頁檢查並安裝新版，不必重新下載安裝
 - 常駐系統匣、單一實例、可設定開機自啟
 
 ## 畫面
@@ -67,7 +68,7 @@ internal/
   googleusage/                # 以服務帳號向 Cloud Monitoring 查詢實際用量
   settings/ usage/ store/     # 設定與用量（%APPDATA%\com.chienhua.mytranslator\*.json）
   secret/                     # API key 與服務帳號金鑰（Windows 憑證管理員）
-  update/                     # 檢查 GitHub 新版
+  update/                     # 檢查 GitHub 新版、下載並換掉執行檔
 src/                          # 前端（依 URL hash 路由：設定頁 / 翻譯彈窗）
 bindings/                     # wails3 產生的前端綁定（勿手動修改）
 build/windows/                # 圖示、manifest、NSIS 安裝程式腳本
@@ -113,6 +114,8 @@ git tag v0.4.0 && git push origin v0.4.0
 ```
 
 產物：安裝版（NSIS `*-setup.exe`，每位使用者安裝、免系統管理員權限）與免安裝版（`*-portable.exe`，僅依賴系統 WebView2）。安裝版可直接覆蓋 Tauri 版，設定、用量與 API key 都會沿用。另有 `ci.yml` 在每次 push/PR 跑前端建置、綁定一致性檢查、Go 測試與 Windows 目標的 vet/編譯。
+
+程式內更新會下載 Release 中的 `MyTranslator-<版本>-portable.exe`，以 GitHub API 提供的 SHA-256 驗證後換掉執行檔（安裝版與免安裝版的執行檔相同），所以這個檔名不可更改。更新不會執行安裝程式：安裝步驟有變動時，需在程式啟動時自行處理。
 
 ## 已知限制
 

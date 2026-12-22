@@ -30,10 +30,14 @@ func init() {
 	application.RegisterEvent[string]("translate-request")
 	application.RegisterEvent[string]("open-engine-settings")
 	application.RegisterEvent[int]("text-too-long")
+	application.RegisterEvent[int]("update-progress")
 	application.RegisterEvent[bool]("hotkey-enabled")
 }
 
 func main() {
+	// 更新後重新啟動：等舊版結束，否則會被當成重複啟動
+	platform.WaitForPrevious(os.Args[1:])
+
 	svc := NewApp(settings.Load())
 	var mainWin *application.WebviewWindow
 

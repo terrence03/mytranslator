@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -67,7 +68,8 @@ type App struct {
 
 	// 觸發開關（設定頁 / 系統匣共用）
 	enabled       atomic.Bool
-	onEnabledSync func(bool) // 設定頁改變開關時，同步系統匣勾選
+	updating      atomic.Bool // 正在安裝更新
+	onEnabledSync func(bool)  // 設定頁改變開關時，同步系統匣勾選
 
 	statusMu sync.Mutex
 	status   HotkeyStatus
@@ -84,6 +86,9 @@ func NewApp(st *settings.Store) *App {
 func (a *App) start() {
 	go a.usageSync.run(a.settings.Get)
 	platform.UpgradeAutostart()
+	if exe, err := os.Executable(); err == nil {
+		update.Cleanup(exe)
+	}
 
 	src, err := trigger.NewPlatformSource()
 	if err != nil {
@@ -304,6 +309,30 @@ func (a *App) AppVersion() string { return version }
 
 func (a *App) CheckForUpdate(ctx context.Context) (update.Info, error) {
 	return update.Check(ctx, version)
+}
+
+// InstallUpdate 下載並換上最新版，然後重新啟動。成功時程式隨即結束。
+func (a *App) InstallUpdate(ctx context.Context) error {
+	if !a.updating.CompareAndSwap(false, true) {
+		return errors.New("更新已在進行中")
+	}
+	defer a.updating.Store(false)
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	v, err := update.Install(ctx, version, exe, func(percent int) {
+		a.app.Event.Emit("update-progress", percent)
+	})
+	if err != nil {
+		return err
+	}
+	if err := platform.Relaunch(exe); err != nil {
+		return errors.Join(fmt.Errorf("新版無法啟動，已還原：%w", err), update.Rollback(exe))
+	}
+	platform.SetInstalledVersion(exe, v)
+	a.app.Quit()
+	return nil
 }
 
 func (a *App) HidePopup() { a.popup.Hide() }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Browser } from "@wailsio/runtime";
+import { Browser, Events } from "@wailsio/runtime";
 import { api, errorMessage, type UpdateInfo } from "../../lib/api";
-import { Button, Card, IDLE, PageTitle, Row, StatusNote, type Status } from "../../components/ui";
+import { Button, Card, IDLE, LinkButton, PageTitle, Row, StatusNote, type Status } from "../../components/ui";
 
 export function AboutPage({ onShowOnboarding }: { onShowOnboarding: () => void }) {
   const [version, setVersion] = useState("");
@@ -27,6 +27,29 @@ export function AboutPage({ onShowOnboarding }: { onShowOnboarding: () => void }
     }
   };
 
+  useEffect(
+    () =>
+      Events.On("update-progress", (event) =>
+        setStatus({
+          kind: "busy",
+          msg: event.data < 100 ? `下載中 ${event.data}%` : "安裝中，即將重新啟動…",
+        }),
+      ),
+    [],
+  );
+
+  const install = async () => {
+    setStatus({ kind: "busy", msg: "準備下載…" });
+    try {
+      await api.installUpdate();
+      setStatus({ kind: "busy", msg: "正在重新啟動…" });
+    } catch (e) {
+      setStatus({ kind: "err", msg: errorMessage(e) });
+    }
+  };
+
+  const busy = status.kind === "busy";
+
   return (
     <div className="space-y-6">
       <PageTitle>關於</PageTitle>
@@ -34,14 +57,22 @@ export function AboutPage({ onShowOnboarding }: { onShowOnboarding: () => void }
         <div className="min-w-0">
           <h2 className="text-base font-bold">MyTranslator {version}</h2>
           <StatusNote status={status} idle="尚未檢查更新" />
+          {found && (
+            <LinkButton
+              className="text-[13px]"
+              onClick={() => void Browser.OpenURL(found.url)}
+            >
+              查看更新內容或手動下載
+            </LinkButton>
+          )}
         </div>
         <div className="flex gap-2">
           {found && (
-            <Button variant="primary" onClick={() => void Browser.OpenURL(found.url)}>
-              前往下載
+            <Button variant="primary" disabled={busy} onClick={() => void install()}>
+              立即更新
             </Button>
           )}
-          <Button onClick={check} disabled={status.kind === "busy"}>
+          <Button onClick={check} disabled={busy}>
             檢查更新
           </Button>
         </div>

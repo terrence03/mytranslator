@@ -162,6 +162,8 @@ export const api = {
   setAutostart: (enabled: boolean) => App.SetAutostart(enabled),
   appVersion: () => App.AppVersion(),
   checkForUpdate: () => App.CheckForUpdate() as Promise<UpdateInfo>,
+  /** 下載並換上最新版；成功時程式會重新啟動 */
+  installUpdate: () => App.InstallUpdate(),
   needsOnboarding: () => App.NeedsOnboarding(),
   finishOnboarding: () => App.FinishOnboarding(),
   /** 在游標旁顯示彈窗並翻譯 text */

@@ -1,5 +1,4 @@
-// Package update 查詢 GitHub 最新 release，只回報是否有新版與下載頁連結，
-// 不做自動下載安裝。
+// Package update 查詢 GitHub 最新 release，並在使用者要求時下載、換掉執行檔。
 package update
 
 import (
@@ -22,41 +21,56 @@ type Info struct {
 	URL       string `json:"url"`
 }
 
-func Check(ctx context.Context, current string) (Info, error) {
-	url := fmt.Sprintf("https://api.github.com/repos/%s/releases/latest", repo)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+// 測試可覆寫
+var latestURL = "https://api.github.com/repos/" + repo + "/releases/latest"
+
+type release struct {
+	TagName string  `json:"tag_name"`
+	HTMLURL string  `json:"html_url"`
+	Assets  []asset `json:"assets"`
+}
+
+func (r release) version() string { return strings.TrimPrefix(r.TagName, "v") }
+
+func latest(ctx context.Context) (release, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, latestURL, nil)
 	if err != nil {
-		return Info{}, err
+		return release{}, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "mytranslator")
 	resp, err := engine.HTTPClient().Do(req)
 	if err != nil {
-		return Info{}, err
+		return release{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return Info{}, fmt.Errorf("HTTP %d", resp.StatusCode)
+		return release{}, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	var body struct {
-		TagName string `json:"tag_name"`
-		HTMLURL string `json:"html_url"`
+	var r release
+	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+		return release{}, err
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if r.TagName == "" {
+		return release{}, fmt.Errorf("release 回應缺少 tag_name")
+	}
+	if r.HTMLURL == "" {
+		r.HTMLURL = "https://github.com/" + repo + "/releases/latest"
+	}
+	return r, nil
+}
+
+// Check 查詢是否有新版。
+func Check(ctx context.Context, current string) (Info, error) {
+	r, err := latest(ctx)
+	if err != nil {
 		return Info{}, err
 	}
-	if body.TagName == "" {
-		return Info{}, fmt.Errorf("release 回應缺少 tag_name")
-	}
-	if body.HTMLURL == "" {
-		body.HTMLURL = url
-	}
-	latest := strings.TrimPrefix(body.TagName, "v")
 	return Info{
 		Current:   current,
-		Latest:    latest,
-		HasUpdate: IsNewer(latest, current),
-		URL:       body.HTMLURL,
+		Latest:    r.version(),
+		HasUpdate: IsNewer(r.version(), current),
+		URL:       r.HTMLURL,
 	}, nil
 }
 

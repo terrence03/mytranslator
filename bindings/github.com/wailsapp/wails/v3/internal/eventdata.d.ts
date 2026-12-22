@@ -12,6 +12,7 @@ declare module "@wailsio/runtime" {
             "open-engine-settings": string;
             "text-too-long": number;
             "translate-request": string;
+            "update-progress": number;
         }
     }
 }

@@ -77,6 +77,13 @@ export function HotkeyStatus(): $CancellablePromise<$models.HotkeyStatus> {
     return $Call.ByID(3725207757);
 }
 
+/**
+ * InstallUpdate 下載並換上最新版，然後重新啟動。成功時程式隨即結束。
+ */
+export function InstallUpdate(): $CancellablePromise<void> {
+    return $Call.ByID(2443992793);
+}
+
 export function ListEngines(): $CancellablePromise<engine$0.Info[] | null> {
     return $Call.ByID(265781676);
 }

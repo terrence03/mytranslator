@@ -28,3 +28,8 @@ export const TextTooLong = "text-too-long";
  */
 export const TranslateRequest = "translate-request";
 
+/**
+ * Name of the custom event "update-progress".
+ */
+export const UpdateProgress = "update-progress";
+

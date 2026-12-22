@@ -16,14 +16,37 @@ type Settings struct {
 	HotkeyEnabled bool   `json:"hotkeyEnabled"`
 	GeminiModel   string `json:"geminiModel"`
 	// "light" | "dark" | "system"
-	Theme string `json:"theme"`
-	// Google Cloud 翻譯每月字元上限（本機估算），0 表示不限制
+	Theme      string     `json:"theme"`
+	ThemeColor ThemeColor `json:"themeColor"`
+	// Cloud Translation API 每月字元上限，0 表示不限制
 	GoogleCloudMonthlyCharLimit uint64 `json:"googleCloudMonthlyCharLimit"`
-	// Gemini 每日請求上限（本機估算），0 表示不限制
+	// Gemini API 自訂每日請求上限，0 表示不限制
 	GeminiDailyRequestLimit uint64 `json:"geminiDailyRequestLimit"`
 	// Gemini API key 所屬的 Google Cloud 專案，用來查詢實際用量；空字串表示不查詢
 	GeminiProjectID string `json:"geminiProjectId"`
+	// 翻譯彈窗的譯文字體大小（px），由彈窗調整
+	PopupFontSize int `json:"popupFontSize"`
+	// 已完成或略過首次啟動引導
+	Onboarded bool `json:"onboarded"`
 }
+
+// ThemeColor 是介面的主題色。預設色的定義在前端（src/lib/theme.ts）。
+type ThemeColor struct {
+	// 預設色名稱，或 "custom"
+	Preset string `json:"preset"`
+	// 自訂色的色相（0–359）與鮮豔度（0–100）
+	Hue       int `json:"hue"`
+	Vividness int `json:"vividness"`
+}
+
+const defaultThemeColor = "jade"
+
+// 彈窗字體大小的合理範圍
+const (
+	MinPopupFontSize     = 12
+	MaxPopupFontSize     = 32
+	defaultPopupFontSize = 18
+)
 
 // Default 回傳預設設定。
 func Default() Settings {
@@ -33,9 +56,11 @@ func Default() Settings {
 		HotkeyEnabled: true,
 		GeminiModel:   engine.DefaultGeminiModel,
 		Theme:         "system",
+		ThemeColor:    ThemeColor{Preset: defaultThemeColor},
 		// Cloud Translation 每月免費額度
 		GoogleCloudMonthlyCharLimit: 500_000,
 		GeminiDailyRequestLimit:     0,
+		PopupFontSize:               defaultPopupFontSize,
 	}
 }
 
@@ -49,9 +74,14 @@ type Store struct {
 
 // Load 從磁碟讀設定；缺少的欄位用預設值，並套用舊值遷移。
 func Load() *Store {
-	s := Default() // 先填預設，JSON 缺的欄位保持預設（等同 serde(default)）
-	if _, err := file.Load(&s); err != nil {
+	s := Default()     // 先填預設，JSON 缺的欄位保持預設（等同 serde(default)）
+	s.Onboarded = true // 已有設定檔但沒有這個欄位：從舊版升級，不需要引導
+	found, err := file.Load(&s)
+	if err != nil {
 		s = Default()
+		s.Onboarded = true
+	} else if !found {
+		s.Onboarded = false
 	}
 	migrate(&s)
 	return &Store{s: s}
@@ -73,6 +103,12 @@ func migrate(s *Settings) {
 	}
 	if s.Theme == "" {
 		s.Theme = "system"
+	}
+	if c := s.ThemeColor; c.Preset == "" || c.Hue < 0 || c.Hue > 359 || c.Vividness < 0 || c.Vividness > 100 {
+		s.ThemeColor = ThemeColor{Preset: defaultThemeColor}
+	}
+	if s.PopupFontSize < MinPopupFontSize || s.PopupFontSize > MaxPopupFontSize {
+		s.PopupFontSize = defaultPopupFontSize
 	}
 }
 

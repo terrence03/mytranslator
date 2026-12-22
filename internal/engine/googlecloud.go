@@ -14,7 +14,7 @@ const googleCloudEndpoint = "https://translation.googleapis.com/language/transla
 type GoogleCloud struct{}
 
 func (GoogleCloud) ID() string        { return "google-cloud" }
-func (GoogleCloud) Name() string      { return "Google Cloud 翻譯" }
+func (GoogleCloud) Name() string      { return "Cloud Translation API" }
 func (GoogleCloud) RequiresKey() bool { return true }
 
 func (GoogleCloud) Translate(ctx context.Context, req Request, c Context) (Response, error) {
@@ -44,11 +44,11 @@ func googleCloudError(status int, detail string) error {
 	// key 打錯回 400 "API key not valid"；403 多半是專案沒啟用 API 或沒綁帳單，
 	// 這時 Google 的訊息會說明要去哪裡開，比籠統的「key 無效」有用
 	if status == 401 || (status == 400 && strings.Contains(detail, "API key")) {
-		return errInvalidKey(status)
+		return &KeyError{status}
 	}
 	if detail == "" {
 		if status == 403 {
-			return errInvalidKey(status)
+			return &KeyError{status}
 		}
 		return errBadResponse(fmt.Sprintf("HTTP %d", status))
 	}

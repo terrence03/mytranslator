@@ -39,6 +39,13 @@ export function CopyText(text: string): $CancellablePromise<void> {
     return $Call.ByID(2798394763, text);
 }
 
+/**
+ * FinishOnboarding 記住引導已完成或略過，之後不再自動顯示。
+ */
+export function FinishOnboarding(): $CancellablePromise<void> {
+    return $Call.ByID(805814551);
+}
+
 export function GetAutostart(): $CancellablePromise<boolean> {
     return $Call.ByID(2754093072);
 }
@@ -75,6 +82,31 @@ export function ListEngines(): $CancellablePromise<engine$0.Info[] | null> {
 }
 
 /**
+ * NeedsOnboarding 回報是否顯示首次啟動引導：沒有完成過，也沒有任何引擎可用。
+ */
+export function NeedsOnboarding(): $CancellablePromise<boolean> {
+    return $Call.ByID(3014085423);
+}
+
+/**
+ * OpenEngineSettings 收起彈窗，開啟設定視窗並切到指定引擎。
+ */
+export function OpenEngineSettings(engineID: string): $CancellablePromise<void> {
+    return $Call.ByID(2941914978, engineID);
+}
+
+export function PopupPinned(): $CancellablePromise<boolean> {
+    return $Call.ByID(1283746543);
+}
+
+/**
+ * PreviewPopup 在游標旁顯示彈窗並翻譯 text，供引導的「直接看效果」使用。
+ */
+export function PreviewPopup(text: string): $CancellablePromise<void> {
+    return $Call.ByID(784711439, text);
+}
+
+/**
  * RemoveUsageAccount 移除服務帳號，回到本機估算。
  */
 export function RemoveUsageAccount(): $CancellablePromise<void> {
@@ -83,6 +115,14 @@ export function RemoveUsageAccount(): $CancellablePromise<void> {
 
 export function ResetUsage(engineID: string): $CancellablePromise<void> {
     return $Call.ByID(1208115855, engineID);
+}
+
+/**
+ * ResyncUsage 立即重新查詢引擎的實際用量，並讓本機計數以查到的數字為準。
+ * 查詢失敗時本機計數不變。
+ */
+export function ResyncUsage(engineID: string): $CancellablePromise<void> {
+    return $Call.ByID(1379236050, engineID);
 }
 
 export function SetAPIKey(engineID: string, key: string): $CancellablePromise<void> {
@@ -98,6 +138,20 @@ export function SetAutostart(enabled: boolean): $CancellablePromise<void> {
  */
 export function SetGeminiProject(projectID: string): $CancellablePromise<void> {
     return $Call.ByID(3745272857, projectID);
+}
+
+/**
+ * SetPopupFontSize 儲存彈窗的譯文字體大小（px）。
+ */
+export function SetPopupFontSize(px: number): $CancellablePromise<void> {
+    return $Call.ByID(3519758595, px);
+}
+
+/**
+ * SetPopupPinned 釘選彈窗：點擊外部或切換視窗時不收起，也不再攔下 Esc。
+ */
+export function SetPopupPinned(pinned: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2785881101, pinned);
 }
 
 /**
@@ -118,6 +172,10 @@ export function Translate(engineID: string, text: string, target: string): $Canc
     return $Call.ByID(2629536045, engineID, text, target);
 }
 
+/**
+ * UpdateSettings 由設定頁呼叫。彈窗字體大小與引導狀態各有專用的方法更新，
+ * 這裡保留目前的值，免得被設定頁的舊值蓋掉。
+ */
 export function UpdateSettings(s: settings$0.Settings): $CancellablePromise<void> {
     return $Call.ByID(2894041249, s);
 }

@@ -49,6 +49,50 @@ func TestMigratesLegacyValues(t *testing.T) {
 	}
 }
 
+func TestInvalidPopupFontSizeFallsBack(t *testing.T) {
+	dir := useTempDir(t)
+	for raw, want := range map[string]int{"0": 18, "999": 18, "26": 26} {
+		os.WriteFile(filepath.Join(dir, "settings.json"),
+			[]byte(`{"settings":{"popupFontSize":`+raw+`}}`), 0o644)
+		if got := Load().Get().PopupFontSize; got != want {
+			t.Errorf("%s: got %d want %d", raw, got, want)
+		}
+	}
+}
+
+func TestOnboardedOnlyFalseForNewUsers(t *testing.T) {
+	dir := useTempDir(t)
+	if Load().Get().Onboarded {
+		t.Fatal("new user should see onboarding")
+	}
+	for raw, want := range map[string]bool{
+		`{"settings":{"targetLang":"ja"}}`: true, // 舊版設定檔
+		`{"settings":{"onboarded":false}}`: false,
+		`broken`:                           true,
+	} {
+		os.WriteFile(filepath.Join(dir, "settings.json"), []byte(raw), 0o644)
+		if got := Load().Get().Onboarded; got != want {
+			t.Errorf("%s: got %v", raw, got)
+		}
+	}
+}
+
+func TestThemeColor(t *testing.T) {
+	dir := useTempDir(t)
+	jade := ThemeColor{Preset: "jade"}
+	for raw, want := range map[string]ThemeColor{
+		`{"settings":{"theme":"dark"}}`:                                            jade, // 舊版設定檔
+		`{"settings":{"themeColor":{"preset":"custom","hue":285,"vividness":75}}}`: {"custom", 285, 75},
+		`{"settings":{"themeColor":{"preset":"custom","hue":400,"vividness":75}}}`: jade,
+		`{"settings":{"themeColor":{"preset":""}}}`:                                jade,
+	} {
+		os.WriteFile(filepath.Join(dir, "settings.json"), []byte(raw), 0o644)
+		if got := Load().Get().ThemeColor; got != want {
+			t.Errorf("%s: got %+v", raw, got)
+		}
+	}
+}
+
 func TestSetPersists(t *testing.T) {
 	useTempDir(t)
 	st := Load()

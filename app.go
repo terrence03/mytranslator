@@ -33,7 +33,7 @@ type TranslateResponse struct {
 	DetectedSource *string `json:"detectedSource"`
 	Engine         string  `json:"engine"`
 	// 接近用量上限時的提醒
-	UsageWarning *string `json:"usageWarning"`
+	UsageWarning *usage.Alert `json:"usageWarning"`
 }
 
 // HotkeyStatus 給設定頁顯示觸發機制的狀態與警告。
@@ -50,7 +50,9 @@ type App struct {
 	settings *settings.Store
 	registry *engine.Registry
 	popup    *Popup
-	hotkeys  platform.Hotkeys
+	// 顯示設定視窗並取得焦點
+	showSettings func()
+	hotkeys      platform.Hotkeys
 
 	usageSync usageSync
 
@@ -97,7 +99,7 @@ func (a *App) start() {
 			a.translateClipboard()
 		}
 	}, func() {
-		a.popup.Hide()
+		a.popup.dismiss()
 	})
 }
 
@@ -131,26 +133,23 @@ func (a *App) translateClipboard() {
 func (a *App) Translate(ctx context.Context, engineID, text, target string) (TranslateResponse, error) {
 	e, ok := a.registry.Get(engineID)
 	if !ok {
-		return TranslateResponse{}, fmt.Errorf("未知的翻譯引擎：%s", engineID)
+		return TranslateResponse{}, translateError(fmt.Errorf("未知的翻譯引擎：%s", engineID))
 	}
 	s := a.settings.Get()
 	chars := uint64(utf8.RuneCountInString(text))
 	if err := usage.CheckLimit(engineID, e.Name(), s, chars); err != nil {
-		return TranslateResponse{}, err
+		return TranslateResponse{}, translateError(err)
 	}
 	res, err := e.Translate(ctx,
 		engine.Request{Text: text, Source: "auto", Target: target},
 		engine.Context{APIKey: secret.Get(engineID), Model: s.GeminiModel})
 	w := a.recordUsage(e, s, chars, res, err)
 	if err != nil {
-		return TranslateResponse{}, err
+		return TranslateResponse{}, translateError(err)
 	}
-	out := TranslateResponse{Text: res.Text, Engine: engineID}
+	out := TranslateResponse{Text: res.Text, Engine: engineID, UsageWarning: w}
 	if res.DetectedSource != "" {
 		out.DetectedSource = &res.DetectedSource
-	}
-	if w != "" {
-		out.UsageWarning = &w
 	}
 	return out, nil
 }
@@ -159,12 +158,61 @@ func (a *App) ListEngines() []engine.Info { return a.registry.List() }
 
 func (a *App) GetSettings() settings.Settings { return a.settings.Get() }
 
+// UpdateSettings 由設定頁呼叫。彈窗字體大小與引導狀態各有專用的方法更新，
+// 這裡保留目前的值，免得被設定頁的舊值蓋掉。
 func (a *App) UpdateSettings(s settings.Settings) error {
+	cur := a.settings.Get()
+	s.PopupFontSize, s.Onboarded = cur.PopupFontSize, cur.Onboarded
 	a.enabled.Store(s.HotkeyEnabled)
 	if a.onEnabledSync != nil {
 		a.onEnabledSync(s.HotkeyEnabled)
 	}
 	return a.settings.Set(s)
+}
+
+// NeedsOnboarding 回報是否顯示首次啟動引導：沒有完成過，也沒有任何引擎可用。
+func (a *App) NeedsOnboarding() bool {
+	if a.settings.Get().Onboarded {
+		return false
+	}
+	for _, e := range a.registry.List() {
+		if !e.RequiresKey || secret.Get(e.ID) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// FinishOnboarding 記住引導已完成或略過，之後不再自動顯示。
+func (a *App) FinishOnboarding() error {
+	s := a.settings.Get()
+	s.Onboarded = true
+	return a.settings.Set(s)
+}
+
+// PreviewPopup 在游標旁顯示彈窗並翻譯 text，供引導的「直接看效果」使用。
+func (a *App) PreviewPopup(text string) { a.popup.Show(text) }
+
+// SetPopupFontSize 儲存彈窗的譯文字體大小（px）。
+func (a *App) SetPopupFontSize(px int) error {
+	if px < settings.MinPopupFontSize || px > settings.MaxPopupFontSize {
+		return fmt.Errorf("字體大小超出範圍：%d", px)
+	}
+	s := a.settings.Get()
+	s.PopupFontSize = px
+	return a.settings.Set(s)
+}
+
+// SetPopupPinned 釘選彈窗：點擊外部或切換視窗時不收起，也不再攔下 Esc。
+func (a *App) SetPopupPinned(pinned bool) { a.popup.SetPinned(pinned) }
+
+func (a *App) PopupPinned() bool { return a.popup.isPinned() }
+
+// OpenEngineSettings 收起彈窗，開啟設定視窗並切到指定引擎。
+func (a *App) OpenEngineSettings(engineID string) {
+	a.popup.Hide()
+	a.showSettings()
+	a.app.Event.Emit("open-engine-settings", engineID)
 }
 
 func (a *App) SetAPIKey(engineID, key string) error {
@@ -192,7 +240,7 @@ func (a *App) ValidateAPIKey(ctx context.Context, engineID, key string) error {
 
 // recordUsage 記錄一次翻譯的用量，回傳接近上限的提醒。
 // 失敗的請求只在引擎回報仍計入額度時記錄請求數。
-func (a *App) recordUsage(e engine.Engine, s settings.Settings, chars uint64, res engine.Response, err error) string {
+func (a *App) recordUsage(e engine.Engine, s settings.Settings, chars uint64, res engine.Response, err error) *usage.Alert {
 	var quota *engine.QuotaError
 	if errors.As(err, &quota) {
 		usage.LearnLimit(e.ID(), s.GeminiModel, quota.Model, quota.DailyRequests)
@@ -202,12 +250,12 @@ func (a *App) recordUsage(e engine.Engine, s settings.Settings, chars uint64, re
 		sent.Chars, sent.Tokens = chars, res.Tokens
 		sent.Requests = max(res.Requests, 1)
 	} else if res.Requests == 0 {
-		return ""
+		return nil
 	}
 	if e.ID() == geminiID {
 		sent.Model, sent.ResolvedModel = s.GeminiModel, res.Model
 	}
-	return usage.Record(e.ID(), e.Name(), s, sent)
+	return usage.Record(e.ID(), s, sent)
 }
 
 func (a *App) GetUsage(engineID string) usage.EngineUsage { return usage.Get(engineID) }

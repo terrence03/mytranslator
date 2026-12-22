@@ -84,16 +84,21 @@ var (
 	ErrRateLimited   = errors.New("請求過於頻繁，請稍後再試或切換引擎")
 )
 
-func errInvalidKey(status int) error {
-	return fmt.Errorf("API key 無效或無權限（HTTP %d）", status)
+// KeyError 是 API key 無效或無權限。
+type KeyError struct{ Status int }
+
+func (e *KeyError) Error() string {
+	return fmt.Sprintf("API key 無效或無權限（HTTP %d）", e.Status)
 }
+
+// NetworkError 是連不上翻譯服務（含逾時）。
+type NetworkError struct{ Err error }
+
+func (e *NetworkError) Error() string { return "網路請求失敗：" + e.Err.Error() }
+func (e *NetworkError) Unwrap() error { return e.Err }
 
 func errBadResponse(detail string) error {
 	return fmt.Errorf("翻譯服務回應異常：%s", detail)
-}
-
-func errNetwork(err error) error {
-	return fmt.Errorf("網路請求失敗：%w", err)
 }
 
 // ---- HTTP ----
@@ -165,7 +170,7 @@ func postJSON(ctx context.Context, url, apiKey string, payload any) (httpResult,
 		r, err = attempt()
 	}
 	if err != nil {
-		return httpResult{counted: counted}, errNetwork(err)
+		return httpResult{counted: counted}, &NetworkError{err}
 	}
 	r.counted = counted
 	return r, nil

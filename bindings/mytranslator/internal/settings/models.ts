@@ -14,14 +14,15 @@ export interface Settings {
      * "light" | "dark" | "system"
      */
     "theme": string;
+    "themeColor": ThemeColor;
 
     /**
-     * Google Cloud 翻譯每月字元上限（本機估算），0 表示不限制
+     * Cloud Translation API 每月字元上限，0 表示不限制
      */
     "googleCloudMonthlyCharLimit": number;
 
     /**
-     * Gemini 每日請求上限（本機估算），0 表示不限制
+     * Gemini API 自訂每日請求上限，0 表示不限制
      */
     "geminiDailyRequestLimit": number;
 
@@ -29,4 +30,30 @@ export interface Settings {
      * Gemini API key 所屬的 Google Cloud 專案，用來查詢實際用量；空字串表示不查詢
      */
     "geminiProjectId": string;
+
+    /**
+     * 翻譯彈窗的譯文字體大小（px），由彈窗調整
+     */
+    "popupFontSize": number;
+
+    /**
+     * 已完成或略過首次啟動引導
+     */
+    "onboarded": boolean;
+}
+
+/**
+ * ThemeColor 是介面的主題色。預設色的定義在前端（src/lib/theme.ts）。
+ */
+export interface ThemeColor {
+    /**
+     * 預設色名稱，或 "custom"
+     */
+    "preset": string;
+
+    /**
+     * 自訂色的色相（0–359）與鮮豔度（0–100）
+     */
+    "hue": number;
+    "vividness": number;
 }

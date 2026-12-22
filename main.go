@@ -15,11 +15,17 @@ import (
 //go:embed all:dist
 var assets embed.FS
 
-//go:embed build/tray.png
-var trayIcon []byte
+// 系統匣圖示（go run ./build/icongen 產生）；深色工作列用淺色圖形
+//
+//go:embed build/tray-light.ico
+var trayIconLight []byte
+
+//go:embed build/tray-dark.ico
+var trayIconDark []byte
 
 func init() {
 	application.RegisterEvent[string]("translate-request")
+	application.RegisterEvent[string]("open-engine-settings")
 }
 
 func main() {
@@ -47,8 +53,8 @@ func main() {
 	mainWin = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:      "main",
 		Title:     "MyTranslator",
-		Width:     760,
-		Height:    600,
+		Width:     860,
+		Height:    700,
 		MinWidth:  560,
 		MinHeight: 480,
 		URL:       "/",
@@ -65,6 +71,10 @@ func main() {
 		go popup.Hide()
 	})
 	svc.popup = popup
+	svc.showSettings = func() {
+		mainWin.Show()
+		mainWin.Focus()
+	}
 
 	setupTray(app, svc, mainWin)
 
@@ -95,7 +105,8 @@ func setupTray(app *application.App, svc *App, mainWin *application.WebviewWindo
 	svc.onEnabledSync = func(enabled bool) { toggle.SetChecked(enabled) }
 
 	tray := app.SystemTray.New()
-	tray.SetIcon(trayIcon)
+	tray.SetIcon(trayIconLight)
+	tray.SetDarkModeIcon(trayIconDark)
 	tray.SetTooltip("MyTranslator")
 	tray.SetMenu(menu)
 	tray.OnClick(func() { tray.ShowMenu() })

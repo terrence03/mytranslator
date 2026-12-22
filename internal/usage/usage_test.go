@@ -92,10 +92,10 @@ func TestDailyRequestLimitBlocksAtLimit(t *testing.T) {
 
 func TestWarnsFrom80Percent(t *testing.T) {
 	l := Limit{Kind: MonthlyChars, Max: 1_000}
-	if w := Warning(EngineUsage{MonthChars: 799}, l, "X"); w != "" {
+	if w := Warning(EngineUsage{MonthChars: 799}, l); w != nil {
 		t.Fatal(w)
 	}
-	if w := Warning(EngineUsage{MonthChars: 800}, l, "X"); w != "X 本月已用 80%（800 / 1,000 字元）" {
+	if w := Warning(EngineUsage{MonthChars: 800}, l); w == nil || *w != (Alert{Used: 800, Max: 1_000}) {
 		t.Fatal(w)
 	}
 }
@@ -134,22 +134,30 @@ func setup(t *testing.T, at time.Time) *time.Time {
 	return &at
 }
 
+// record 記錄用量並把提醒寫成「已用 / 上限」；沒有提醒時為空字串。
+func record(engineID string, s settings.Settings, sent Sent) string {
+	if a := Record(engineID, s, sent); a != nil {
+		return fmtNum(a.Used) + " / " + fmtNum(a.Max)
+	}
+	return ""
+}
+
 func TestRecordGetReset(t *testing.T) {
 	setup(t, utc(2026, 12, 10, 12, 0))
 
 	s := settings.Default()
 	s.GeminiDailyRequestLimit = 2
-	if w := Record("gemini", "Gemini AI", s, Sent{Chars: 10, Tokens: 7, Requests: 1, Model: s.GeminiModel}); w != "" {
+	if w := record("gemini", s, Sent{Chars: 10, Tokens: 7, Requests: 1, Model: s.GeminiModel}); w != "" {
 		t.Fatalf("unexpected warning %q", w)
 	}
-	if w := Record("gemini", "Gemini AI", s, Sent{Chars: 5, Tokens: 3, Requests: 1, Model: s.GeminiModel}); !strings.Contains(w, "100%") {
+	if w := record("gemini", s, Sent{Chars: 5, Tokens: 3, Requests: 1, Model: s.GeminiModel}); w != "2 / 2" {
 		t.Fatalf("want warning, got %q", w)
 	}
 	u := Get("gemini")
 	if u.MonthChars != 15 || u.MonthTokens != 10 || u.DayRequests != 2 || u.Day != "2026-12-10" {
 		t.Fatalf("got %+v", u)
 	}
-	if err := CheckLimit("gemini", "Gemini AI", s, 1); err == nil {
+	if err := CheckLimit("gemini", "Gemini API", s, 1); err == nil {
 		t.Fatal("expected daily limit block")
 	}
 	Reset("gemini")
@@ -177,9 +185,9 @@ func TestApplyGoogleAddsOnlyUncoveredLocalUsage(t *testing.T) {
 	at := setup(t, utc(2026, 12, 10, 12, 0))
 	s := settings.Default()
 	s.GoogleCloudMonthlyCharLimit = 40_000
-	Record(id, "X", s, Sent{Chars: 100, Tokens: 0, Requests: 1}) // 12:00，Google 已涵蓋
+	Record(id, s, Sent{Chars: 100, Tokens: 0, Requests: 1}) // 12:00，Google 已涵蓋
 	*at = utc(2026, 12, 10, 12, 8)
-	Record(id, "X", s, Sent{Chars: 20, Tokens: 0, Requests: 1}) // 12:08，尚未涵蓋
+	Record(id, s, Sent{Chars: 20, Tokens: 0, Requests: 1}) // 12:08，尚未涵蓋
 	*at = utc(2026, 12, 10, 12, 10)
 	if err := ApplyGoogle(id, 37_377, utc(2026, 12, 10, 12, 5)); err != nil {
 		t.Fatal(err)
@@ -188,7 +196,7 @@ func TestApplyGoogleAddsOnlyUncoveredLocalUsage(t *testing.T) {
 		t.Fatalf("got %+v", u)
 	}
 	// 同步後的翻譯同時累加兩個計數，上限依實際值判斷
-	if w := Record(id, "X", s, Sent{Chars: 3, Tokens: 0, Requests: 1}); !strings.Contains(w, "37,400 / 40,000") {
+	if w := record(id, s, Sent{Chars: 3, Tokens: 0, Requests: 1}); !strings.Contains(w, "37,400 / 40,000") {
 		t.Fatalf("got %q", w)
 	}
 	if err := CheckLimit(id, "X", s, 2_601); err == nil {
@@ -211,7 +219,7 @@ func TestLimitUsesLargerCountWhenGoogleReportsLess(t *testing.T) {
 	setup(t, utc(2026, 12, 10, 12, 0))
 	s := settings.Default()
 	s.GoogleCloudMonthlyCharLimit = 1_000
-	Record(id, "X", s, Sent{Chars: 990, Tokens: 0, Requests: 1})
+	Record(id, s, Sent{Chars: 990, Tokens: 0, Requests: 1})
 	if err := ApplyGoogle(id, 0, utc(2026, 12, 10, 12, 0).Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +247,7 @@ func TestGeminiLimitIsPerModel(t *testing.T) {
 	s := settings.Default()
 	s.GeminiDailyRequestLimit = 2
 	s.GeminiModel = "model-a"
-	Record("gemini", "G", s, Sent{Requests: 2, Model: "model-a"})
+	Record("gemini", s, Sent{Requests: 2, Model: "model-a"})
 	if err := CheckLimit("gemini", "G", s, 1); err == nil {
 		t.Fatal("model-a should be blocked")
 	}
@@ -255,15 +263,15 @@ func TestApplyGoogleRequests(t *testing.T) {
 	s.GeminiDailyRequestLimit = 100
 	s.GeminiModel = "flash-latest"
 	send := Sent{Requests: 1, Model: "flash-latest", ResolvedModel: "flash-9"}
-	Record("gemini", "G", s, send) // Google 已涵蓋
+	Record("gemini", s, send) // Google 已涵蓋
 	*at = utc(2026, 12, 10, 12, 8)
-	Record("gemini", "G", s, send) // 尚未涵蓋
+	Record("gemini", s, send) // 尚未涵蓋
 	*at = utc(2026, 12, 10, 12, 10)
 	if err := ApplyGoogleRequests("gemini", map[string]uint64{"flash-9": 78, "other": 5}, 999, utc(2026, 12, 10, 12, 5)); err != nil {
 		t.Fatal(err)
 	}
 	// 別名對應到 Google 端的實際模型，同步後繼續累加
-	if w := Record("gemini", "G", s, send); !strings.Contains(w, "80 / 100") {
+	if w := record("gemini", s, send); !strings.Contains(w, "80 / 100") {
 		t.Fatalf("got %q", w)
 	}
 	u := Get("gemini")
@@ -295,7 +303,7 @@ func TestLearnedLimitWarnsButNeverBlocks(t *testing.T) {
 	s := settings.Default() // 沒有自訂上限
 	s.GeminiModel = "flash-latest"
 	one := Sent{Requests: 1, Model: "flash-latest", ResolvedModel: "flash-9"}
-	Record("gemini", "G", s, one)
+	Record("gemini", s, one)
 	LearnLimit("gemini", "flash-latest", "flash-9", 20)
 	u := Get("gemini")
 	if l := u.ModelLimits["flash-9"]; l.Max != 20 || l.Source != LimitFromError || l.At == 0 {
@@ -308,11 +316,11 @@ func TestLearnedLimitWarnsButNeverBlocks(t *testing.T) {
 		t.Fatalf("learned limits must not block: %v", err)
 	}
 	// 失敗的請求不能證明額度已調高
-	Record("gemini", "G", s, Sent{Requests: 1, Model: "flash-latest", Failed: true})
+	Record("gemini", s, Sent{Requests: 1, Model: "flash-latest", Failed: true})
 	if _, ok := Get("gemini").ModelLimits["flash-9"]; !ok {
 		t.Fatal("limit should be kept")
 	}
-	if w := Record("gemini", "G", s, one); w != "" {
+	if w := record("gemini", s, one); w != "" {
 		t.Fatalf("stale limit should not warn: %q", w)
 	}
 	if _, ok := Get("gemini").ModelLimits["flash-9"]; ok {
@@ -326,10 +334,10 @@ func TestLearnedLimitSurvivesNextDayAndWarns(t *testing.T) {
 	s.GeminiModel = "m"
 	LearnLimit("gemini", "m", "", 5)
 	*at = utc(2026, 12, 11, 12, 0)
-	if w := Record("gemini", "G", s, Sent{Requests: 3, Model: "m"}); w != "" {
+	if w := record("gemini", s, Sent{Requests: 3, Model: "m"}); w != "" {
 		t.Fatalf("got %q", w)
 	}
-	if w := Record("gemini", "G", s, Sent{Requests: 1, Model: "m"}); !strings.Contains(w, "4 / 5") {
+	if w := record("gemini", s, Sent{Requests: 1, Model: "m"}); !strings.Contains(w, "4 / 5") {
 		t.Fatalf("got %q", w)
 	}
 }
@@ -354,5 +362,58 @@ func TestApplyGoogleLimitsKeepsNewest(t *testing.T) {
 	ClearGoogle("gemini")
 	if l := Get("gemini").ModelLimits; len(l) != 1 || l["b"].Max != 20 {
 		t.Fatalf("got %+v", l)
+	}
+}
+
+func TestAdoptGoogleLowersLocalCounts(t *testing.T) {
+	const id = "google-cloud"
+	at := setup(t, utc(2026, 12, 10, 12, 0))
+	s := settings.Default()
+	Record(id, s, Sent{Chars: 900, Requests: 1})
+	// 尚未同步過，不能清掉本機計數
+	if err := AdoptGoogle(id); err != nil {
+		t.Fatal(err)
+	}
+	if u := Get(id); u.MonthChars != 900 {
+		t.Fatalf("got %+v", u)
+	}
+	*at = utc(2026, 12, 10, 12, 8)
+	Record(id, s, Sent{Chars: 20, Requests: 1}) // Google 尚未涵蓋
+	*at = utc(2026, 12, 10, 12, 10)
+	if err := ApplyGoogle(id, 100, utc(2026, 12, 10, 12, 5)); err != nil {
+		t.Fatal(err)
+	}
+	if err := AdoptGoogle(id); err != nil {
+		t.Fatal(err)
+	}
+	if u := Get(id); u.MonthChars != 120 || u.chars() != 120 {
+		t.Fatalf("got %+v", u)
+	}
+	// Google 較大時本機計數不變，移除服務帳號後仍是本機估算
+	if err := ApplyGoogle(id, 5_000, utc(2026, 12, 10, 12, 9)); err != nil {
+		t.Fatal(err)
+	}
+	if err := AdoptGoogle(id); err != nil {
+		t.Fatal(err)
+	}
+	if u := Get(id); u.MonthChars != 120 || u.chars() != 5_000 {
+		t.Fatalf("got %+v", u)
+	}
+}
+
+func TestAdoptGooglePerModel(t *testing.T) {
+	setup(t, utc(2026, 12, 10, 12, 0))
+	s := settings.Default()
+	Record("gemini", s, Sent{Requests: 9, Model: "a"})
+	Record("gemini", s, Sent{Requests: 2, Model: "b"})
+	if err := ApplyGoogleRequests("gemini", map[string]uint64{"a": 4, "b": 7}, 0, utc(2026, 12, 10, 12, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := AdoptGoogle("gemini"); err != nil {
+		t.Fatal(err)
+	}
+	u := Get("gemini")
+	if u.requests("a") != 4 || u.requests("b") != 7 || u.DayModels["b"] != 2 || u.DayRequests != 6 {
+		t.Fatalf("got %+v", u)
 	}
 }

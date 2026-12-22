@@ -9,6 +9,11 @@ import type {} from "../github.com/wailsapp/wails/v3/internal/eventdata.js";
 import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 
 /**
+ * Name of the custom event "open-engine-settings".
+ */
+export const OpenEngineSettings = "open-engine-settings";
+
+/**
  * Name of the custom event "translate-request".
  */
 export const TranslateRequest = "translate-request";

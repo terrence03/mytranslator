@@ -228,37 +228,55 @@ func LimitFor(engineID string, s settings.Settings) (Limit, bool) {
 	return l, l.Max > 0
 }
 
+// LimitError 是這次請求會超過使用者自訂的上限而被擋下。
+type LimitError struct {
+	Kind       LimitKind
+	EngineName string
+	Used, Max  uint64
+	// 這次請求的字元數（MonthlyChars）
+	Need uint64
+}
+
+func (e *LimitError) Error() string {
+	if e.Kind == DailyRequests {
+		return fmt.Sprintf("%s 已達今日請求上限（%s / %s 次）。"+
+			"可到設定頁調整上限，或切換其他引擎。",
+			e.EngineName, fmtNum(e.Used), fmtNum(e.Max))
+	}
+	return fmt.Sprintf("%s 已達本月用量上限（已用 %s / %s 字元，本次需 %s 字元）。"+
+		"可到設定頁調整上限，或切換其他引擎。",
+		e.EngineName, fmtNum(e.Used), fmtNum(e.Max), fmtNum(e.Need))
+}
+
 // Check 在送出前檢查：這次請求會讓用量超過上限就擋下。
 func Check(u EngineUsage, l Limit, chars uint64, engineName string) error {
 	switch {
 	case l.Kind == MonthlyChars && u.chars()+chars > l.Max:
-		return fmt.Errorf("%s 已達本月用量上限（已用 %s / %s 字元，本次需 %s 字元）。"+
-			"可到設定頁調整上限，或切換其他引擎。",
-			engineName, fmtNum(u.chars()), fmtNum(l.Max), fmtNum(chars))
+		return &LimitError{l.Kind, engineName, u.chars(), l.Max, chars}
 	case l.Kind == DailyRequests && u.requests(l.Model) >= l.Max:
-		return fmt.Errorf("%s 已達今日請求上限（%s / %s 次）。"+
-			"可到設定頁調整上限，或切換其他引擎。",
-			engineName, fmtNum(u.requests(l.Model)), fmtNum(l.Max))
+		return &LimitError{l.Kind, engineName, u.requests(l.Model), l.Max, 0}
 	}
 	return nil
 }
 
-// Warning 在用量達上限 80% 以上時回傳提醒文字，否則回傳空字串。
-func Warning(u EngineUsage, l Limit, engineName string) string {
-	used, unit, period := u.chars(), "字元", "本月"
+// Alert 是接近上限的提醒。
+type Alert struct {
+	// true：今日請求數；false：本月字元數
+	Daily bool   `json:"daily"`
+	Used  uint64 `json:"used"`
+	Max   uint64 `json:"max"`
+}
+
+// Warning 在用量達上限 80% 以上時回傳提醒，否則回傳 nil。
+func Warning(u EngineUsage, l Limit) *Alert {
+	used := u.chars()
 	if l.Kind == DailyRequests {
-		used, unit, period = u.requests(l.Model), "次", "今日"
+		used = u.requests(l.Model)
 	}
-	ratio := float64(used) / float64(l.Max)
-	if ratio < warnRatio {
-		return ""
+	if float64(used) < warnRatio*float64(l.Max) {
+		return nil
 	}
-	pct := ratio * 100
-	if pct > 100 {
-		pct = 100
-	}
-	return fmt.Sprintf("%s %s已用 %.0f%%（%s / %s %s）",
-		engineName, period, pct, fmtNum(used), fmtNum(l.Max), unit)
+	return &Alert{Daily: l.Kind == DailyRequests, Used: used, Max: l.Max}
 }
 
 // fmtNum 千分位格式：1234567 → "1,234,567"
@@ -320,7 +338,7 @@ func CheckLimit(engineID, engineName string, s settings.Settings, chars uint64) 
 
 // Record 記錄一次翻譯消耗的用量，回傳接近上限的提醒（若有）。
 // 用量是估算用途，寫入失敗不影響翻譯本身。
-func Record(engineID, engineName string, s settings.Settings, sent Sent) string {
+func Record(engineID string, s settings.Settings, sent Sent) *Alert {
 	mu.Lock()
 	defer mu.Unlock()
 	all := loadAll()
@@ -338,14 +356,14 @@ func Record(engineID, engineName string, s settings.Settings, sent Sent) string 
 	all[engineID] = u
 	_ = file.Save(all)
 	if l, ok := LimitFor(engineID, s); ok {
-		if w := Warning(u, l, engineName); w != "" {
+		if w := Warning(u, l); w != nil {
 			return w
 		}
 	}
 	if l, ok := u.ModelLimits[model]; ok && model != "" {
-		return Warning(u, Limit{Kind: DailyRequests, Max: l.Max, Model: model}, engineName)
+		return Warning(u, Limit{Kind: DailyRequests, Max: l.Max, Model: model})
 	}
-	return ""
+	return nil
 }
 
 // LearnLimit 記住額度用完時 Google 回報的每日請求上限。configured 是設定的模型，
@@ -482,6 +500,28 @@ func ClearGoogle(engineID string) {
 	}
 	all[engineID] = u
 	_ = file.Save(all)
+}
+
+// AdoptGoogle 把高於 Google 實際值的本機計數降為實際值，之後即以實際值為準。
+// 實際值已含最近幾分鐘的本機用量，不會漏算；本期尚未同步過的計數不動。
+func AdoptGoogle(engineID string) error {
+	mu.Lock()
+	defer mu.Unlock()
+	all := loadAll()
+	u := all[engineID]
+	u.roll(PeriodAt(now()))
+	if u.SyncedAt > 0 {
+		u.MonthChars = min(u.MonthChars, u.GoogleMonthChars)
+	}
+	if u.DaySyncedAt > 0 {
+		u.DayRequests = 0
+		for m, n := range u.DayModels {
+			u.DayModels[m] = min(n, u.GoogleDayModels[m])
+			u.DayRequests += u.DayModels[m]
+		}
+	}
+	all[engineID] = u
+	return file.Save(all)
 }
 
 // Reset 把引擎的本機計數歸零；同步到的 Google 實際值保留。

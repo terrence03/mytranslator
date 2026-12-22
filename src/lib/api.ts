@@ -6,6 +6,8 @@ export interface TranslateResponse {
   detectedSource: string | null;
   engine: string;
   usageWarning: UsageAlert | null;
+  /** 引擎提早結束，譯文不完整 */
+  truncated: boolean;
 }
 
 /** 接近用量上限（80% 以上）的提醒 */
@@ -138,6 +140,7 @@ export const api = {
   listEngines: async () => (await App.ListEngines()) ?? ([] as EngineInfo[]),
   getSettings: () => App.GetSettings() as Promise<AppSettings>,
   updateSettings: (settings: AppSettings) => App.UpdateSettings(settings),
+  setHotkeyEnabled: (enabled: boolean) => App.SetHotkeyEnabled(enabled),
   setApiKey: (engineId: string, key: string) => App.SetAPIKey(engineId, key),
   hasApiKey: (engineId: string) => App.HasAPIKey(engineId),
   validateApiKey: (engineId: string, key: string) =>

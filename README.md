@@ -76,7 +76,7 @@ build/icongen/                # 產生應用程式與系統匣圖示：go run ./
 
 ## 開發
 
-前置需求：Node.js 24+（見 `.nvmrc`）、pnpm、Go 1.26+、wails3 CLI。
+前置需求：Node.js 24+（見 `.nvmrc`）、pnpm、Go 1.26.12+、wails3 CLI。
 
 ```bash
 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0

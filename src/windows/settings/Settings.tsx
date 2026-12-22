@@ -89,7 +89,22 @@ export default function Settings() {
     if (settings) applyTheme(settings.theme, settings.themeColor);
   }, [settings?.theme, settings?.themeColor]);
 
+  // 系統匣也能切換，設定視窗要跟著更新
+  useEffect(
+    () =>
+      Events.On("hotkey-enabled", (event) => {
+        setSettings((s) => s && { ...s, hotkeyEnabled: event.data });
+      }),
+    [],
+  );
+
   if (!settings) return null;
+
+  // 不經過 update：後端儲存其他設定時會忽略這個欄位
+  const setHotkeyEnabled = (enabled: boolean) => {
+    setSettings((s) => s && { ...s, hotkeyEnabled: enabled });
+    api.setHotkeyEnabled(enabled).catch(console.error);
+  };
 
   // settling：仍在拖曳滑桿等連續變動，畫面立即更新，停下來才儲存
   const update = (patch: Partial<AppSettings>, settling = false) => {
@@ -106,6 +121,7 @@ export default function Settings() {
       <Onboarding
         settings={settings}
         update={update}
+        onHotkeyChange={setHotkeyEnabled}
         engines={engines}
         onFinish={() => {
           setTab("general");
@@ -163,7 +179,13 @@ export default function Settings() {
       {/* key：切換分頁時捲回頂端 */}
       <main key={tab} className="min-h-0 min-w-0 flex-1 overflow-auto px-5 pt-6 pb-9 sm:pr-8">
         <div className="mx-auto max-w-3xl">
-          {tab === "general" && <GeneralPage settings={settings} update={update} />}
+          {tab === "general" && (
+            <GeneralPage
+              settings={settings}
+              update={update}
+              onHotkeyChange={setHotkeyEnabled}
+            />
+          )}
           {tab === "engines" && (
             <EnginesPage
               key={requested.seq}

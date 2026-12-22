@@ -30,6 +30,8 @@ type Response struct {
 	Requests uint64
 	// 實際處理的模型；使用別名（如 gemini-flash-lite-latest）時與要求的不同
 	Model string
+	// 引擎提早結束（例如達輸出上限），Text 只有前半段
+	Truncated bool
 }
 
 // Context 由呼叫端解析好再傳入，引擎本身不碰設定存取。

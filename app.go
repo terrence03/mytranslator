@@ -34,6 +34,8 @@ type TranslateResponse struct {
 	Engine         string  `json:"engine"`
 	// 接近用量上限時的提醒
 	UsageWarning *usage.Alert `json:"usageWarning"`
+	// 引擎提早結束，譯文不完整
+	Truncated bool `json:"truncated"`
 }
 
 // HotkeyStatus 給設定頁顯示觸發機制的狀態與警告。
@@ -58,7 +60,7 @@ type App struct {
 
 	// 觸發開關（設定頁 / 系統匣共用）
 	enabled       atomic.Bool
-	onEnabledSync func(bool) // 同步系統匣勾選
+	onEnabledSync func(bool) // 設定頁改變開關時，同步系統匣勾選
 
 	statusMu sync.Mutex
 	status   HotkeyStatus
@@ -109,12 +111,12 @@ func (a *App) setStatus(f func(*HotkeyStatus)) {
 	f(&a.status)
 }
 
-// setEnabled 由系統匣切換時呼叫，同步寫入設定。
-func (a *App) setEnabled(enabled bool) {
-	a.enabled.Store(enabled)
-	s := a.settings.Get()
-	s.HotkeyEnabled = enabled
-	_ = a.settings.Set(s)
+// setEnabled 切換觸發開關並寫入設定，設定頁與系統匣共用。
+func (a *App) setEnabled(enabled bool) error {
+	return a.settings.Update(func(s *settings.Settings) {
+		a.enabled.Store(enabled)
+		s.HotkeyEnabled = enabled
+	})
 }
 
 func (a *App) translateClipboard() {
@@ -147,7 +149,7 @@ func (a *App) Translate(ctx context.Context, engineID, text, target string) (Tra
 	if err != nil {
 		return TranslateResponse{}, translateError(err)
 	}
-	out := TranslateResponse{Text: res.Text, Engine: engineID, UsageWarning: w}
+	out := TranslateResponse{Text: res.Text, Engine: engineID, UsageWarning: w, Truncated: res.Truncated}
 	if res.DetectedSource != "" {
 		out.DetectedSource = &res.DetectedSource
 	}
@@ -158,16 +160,22 @@ func (a *App) ListEngines() []engine.Info { return a.registry.List() }
 
 func (a *App) GetSettings() settings.Settings { return a.settings.Get() }
 
-// UpdateSettings 由設定頁呼叫。彈窗字體大小與引導狀態各有專用的方法更新，
-// 這裡保留目前的值，免得被設定頁的舊值蓋掉。
+// UpdateSettings 由設定頁呼叫。觸發開關、彈窗字體大小與引導狀態各有專用的方法
+// 更新，這裡保留目前的值，免得被設定頁的舊值蓋掉。
 func (a *App) UpdateSettings(s settings.Settings) error {
-	cur := a.settings.Get()
-	s.PopupFontSize, s.Onboarded = cur.PopupFontSize, cur.Onboarded
-	a.enabled.Store(s.HotkeyEnabled)
+	return a.settings.Update(func(cur *settings.Settings) {
+		s.HotkeyEnabled = cur.HotkeyEnabled
+		s.PopupFontSize, s.Onboarded = cur.PopupFontSize, cur.Onboarded
+		*cur = s
+	})
+}
+
+// SetHotkeyEnabled 由設定頁切換觸發開關，並同步系統匣的勾選。
+func (a *App) SetHotkeyEnabled(enabled bool) error {
 	if a.onEnabledSync != nil {
-		a.onEnabledSync(s.HotkeyEnabled)
+		a.onEnabledSync(enabled)
 	}
-	return a.settings.Set(s)
+	return a.setEnabled(enabled)
 }
 
 // NeedsOnboarding 回報是否顯示首次啟動引導：沒有完成過，也沒有任何引擎可用。
@@ -185,9 +193,7 @@ func (a *App) NeedsOnboarding() bool {
 
 // FinishOnboarding 記住引導已完成或略過，之後不再自動顯示。
 func (a *App) FinishOnboarding() error {
-	s := a.settings.Get()
-	s.Onboarded = true
-	return a.settings.Set(s)
+	return a.settings.Update(func(s *settings.Settings) { s.Onboarded = true })
 }
 
 // PreviewPopup 在游標旁顯示彈窗並翻譯 text，供引導的「直接看效果」使用。
@@ -198,9 +204,7 @@ func (a *App) SetPopupFontSize(px int) error {
 	if px < settings.MinPopupFontSize || px > settings.MaxPopupFontSize {
 		return fmt.Errorf("字體大小超出範圍：%d", px)
 	}
-	s := a.settings.Get()
-	s.PopupFontSize = px
-	return a.settings.Set(s)
+	return a.settings.Update(func(s *settings.Settings) { s.PopupFontSize = px })
 }
 
 // SetPopupPinned 釘選彈窗：點擊外部或切換視窗時不收起，也不再攔下 Esc。

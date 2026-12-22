@@ -97,7 +97,11 @@ func parseGemini(raw []byte) (Response, error) {
 					Thought bool   `json:"thought"`
 				} `json:"parts"`
 			} `json:"content"`
+			FinishReason string `json:"finishReason"`
 		} `json:"candidates"`
+		PromptFeedback struct {
+			BlockReason string `json:"blockReason"`
+		} `json:"promptFeedback"`
 		UsageMetadata struct {
 			TotalTokenCount uint64 `json:"totalTokenCount"`
 		} `json:"usageMetadata"`
@@ -109,13 +113,19 @@ func parseGemini(raw []byte) (Response, error) {
 	if err := json.Unmarshal(raw, &body); err != nil {
 		return Response{}, errBadResponse("unexpected response shape")
 	}
-	if len(body.Candidates) == 0 || body.Candidates[0].Content.Parts == nil {
+	if len(body.Candidates) == 0 {
 		detail := body.Error.Message
+		if r := body.PromptFeedback.BlockReason; detail == "" && r != "" {
+			detail = "Gemini 拒絕處理這段文字（" + r + "）"
+		}
 		if detail == "" {
 			detail = "unexpected response shape"
 		}
 		return Response{}, errBadResponse(detail)
 	}
+	// STOP 以外都是提早結束：MAX_TOKENS、SAFETY、RECITATION 等
+	reason := body.Candidates[0].FinishReason
+	stopped := reason != "" && reason != "STOP" && reason != "FINISH_REASON_UNSPECIFIED"
 
 	// 推理模型（如 gemma-4）會附上 "thought": true 的思考過程，不屬於譯文
 	var sb strings.Builder
@@ -126,7 +136,15 @@ func parseGemini(raw []byte) (Response, error) {
 	}
 	text := strings.TrimSpace(sb.String())
 	if text == "" {
+		if stopped {
+			return Response{}, errBadResponse("Gemini 沒有產生譯文（" + reason + "）")
+		}
 		return Response{}, errBadResponse("empty translation")
 	}
-	return Response{Text: text, Tokens: body.UsageMetadata.TotalTokenCount, Model: body.ModelVersion}, nil
+	return Response{
+		Text:      text,
+		Tokens:    body.UsageMetadata.TotalTokenCount,
+		Model:     body.ModelVersion,
+		Truncated: stopped,
+	}, nil
 }

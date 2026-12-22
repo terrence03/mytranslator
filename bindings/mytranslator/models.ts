@@ -27,6 +27,11 @@ export interface TranslateResponse {
      * 接近用量上限時的提醒
      */
     "usageWarning": usage$0.Alert | null;
+
+    /**
+     * 引擎提早結束，譯文不完整
+     */
+    "truncated": boolean;
 }
 
 /**

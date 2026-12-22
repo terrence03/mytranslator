@@ -9,6 +9,11 @@ import type {} from "../github.com/wailsapp/wails/v3/internal/eventdata.js";
 import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 
 /**
+ * Name of the custom event "hotkey-enabled".
+ */
+export const HotkeyEnabled = "hotkey-enabled";
+
+/**
  * Name of the custom event "open-engine-settings".
  */
 export const OpenEngineSettings = "open-engine-settings";

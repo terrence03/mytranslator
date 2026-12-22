@@ -48,3 +48,9 @@ jobs:
         run: |
           go vet ./...
           go build -tags production -o /dev/null .
+
+      # 標準庫的漏洞取決於 go.mod 的 Go 版本，發佈版也用同一版編譯
+      - name: Vulnerability scan
+        run: |
+          CGO_ENABLED=0 go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          GOOS=windows CGO_ENABLED=0 govulncheck -tags production ./...

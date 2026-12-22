@@ -26,6 +26,7 @@ var trayIconDark []byte
 func init() {
 	application.RegisterEvent[string]("translate-request")
 	application.RegisterEvent[string]("open-engine-settings")
+	application.RegisterEvent[bool]("hotkey-enabled")
 }
 
 func main() {
@@ -96,7 +97,9 @@ func setupTray(app *application.App, svc *App, mainWin *application.WebviewWindo
 	})
 	toggle := menu.AddCheckbox("啟用複製兩次翻譯", svc.enabled.Load())
 	toggle.OnClick(func(ctx *application.Context) {
-		svc.setEnabled(ctx.ClickedMenuItem().Checked())
+		enabled := ctx.ClickedMenuItem().Checked()
+		_ = svc.setEnabled(enabled)
+		app.Event.Emit("hotkey-enabled", enabled) // 更新設定頁的開關
 	})
 	menu.AddSeparator()
 	menu.Add("結束").OnClick(func(*application.Context) { app.Quit() })

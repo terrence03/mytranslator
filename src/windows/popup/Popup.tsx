@@ -35,6 +35,7 @@ export default function Popup() {
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState<TranslateFailure | null>(null);
   const [alert, setAlert] = useState<UsageAlert | null>(null);
+  const [truncated, setTruncated] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showSource, setShowSource] = useState(false);
   const [pinned, setPinned] = useState(false);
@@ -51,6 +52,7 @@ export default function Popup() {
       setLoading(true);
       setFailure(null);
       setAlert(null);
+      setTruncated(false);
       setCopied(false);
       try {
         const res = await api.translate(engine, text, targetLang);
@@ -58,6 +60,7 @@ export default function Popup() {
         setResult(res.text);
         setDetected(res.detectedSource);
         setAlert(res.usageWarning);
+        setTruncated(res.truncated);
       } catch (e) {
         if (seq !== requestSeq.current) return;
         setResult("");
@@ -322,6 +325,14 @@ export default function Popup() {
         </div>
       </div>
 
+      {truncated && ready && (
+        <div
+          role="status"
+          className="shrink-0 bg-warn-bg px-[18px] py-2 text-[13px] leading-5 text-warn"
+        >
+          譯文不完整：引擎提早結束。可縮短原文或改用其他引擎。
+        </div>
+      )}
       {alert && ready && <UsageStrip alert={alert} />}
 
       <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-line px-2.5 py-2">

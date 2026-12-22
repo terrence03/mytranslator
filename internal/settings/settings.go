@@ -119,10 +119,11 @@ func (st *Store) Get() Settings {
 	return st.s
 }
 
-// Set 更新並寫入磁碟。
-func (st *Store) Set(s Settings) error {
+// Update 以 f 修改目前設定並寫入磁碟。讀取到寫回之間不會有其他更新插入，
+// 同時修改不同欄位才不會互相蓋掉。
+func (st *Store) Update(f func(*Settings)) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	st.s = s
-	return file.Save(s)
+	f(&st.s)
+	return file.Save(st.s)
 }

@@ -4,10 +4,13 @@ package main
 import (
 	"embed"
 	"log"
+	"os"
+	"slices"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"mytranslator/internal/platform"
 	"mytranslator/internal/settings"
 	"mytranslator/internal/store"
 )
@@ -26,6 +29,7 @@ var trayIconDark []byte
 func init() {
 	application.RegisterEvent[string]("translate-request")
 	application.RegisterEvent[string]("open-engine-settings")
+	application.RegisterEvent[int]("text-too-long")
 	application.RegisterEvent[bool]("hotkey-enabled")
 }
 
@@ -59,6 +63,8 @@ func main() {
 		MinWidth:  560,
 		MinHeight: 480,
 		URL:       "/",
+		// 開機自動啟動時只留在系統匣
+		Hidden: slices.Contains(os.Args[1:], platform.AutostartArg),
 	})
 	// 關閉視窗只隱藏，app 常駐系統匣
 	mainWin.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {

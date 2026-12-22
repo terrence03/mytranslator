@@ -29,6 +29,8 @@ func WatchDismiss(ctx context.Context, hwnd uintptr, dismiss func(reason string)
 
 func AutostartEnabled() bool { return false }
 
+func UpgradeAutostart() {}
+
 func SetAutostart(enabled bool) error {
 	return errors.New("autostart not implemented on this platform")
 }

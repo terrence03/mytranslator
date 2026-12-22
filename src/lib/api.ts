@@ -29,6 +29,7 @@ export interface TranslateFailure {
     | "modelUnavailable"
     | "monthlyLimit"
     | "dailyLimit"
+    | "tooLong"
     | "other";
   used: number;
   max: number;

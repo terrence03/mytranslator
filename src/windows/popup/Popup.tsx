@@ -21,6 +21,9 @@ const SIZES = [
   { px: 26, glyph: 25, name: "大" },
 ];
 
+/** 與後端的 maxTextLen 相同 */
+const MAX_TEXT_LENGTH = 5000;
+
 type Panel = "lang" | "size" | "engine";
 
 export default function Popup() {
@@ -92,15 +95,40 @@ export default function Popup() {
       .then((s) => applyTheme(s.theme, s.themeColor))
       .catch(console.error);
 
-    return Events.On("translate-request", async (event) => {
-      const text = event.data;
+    // 彈窗每次顯示時：換上新的原文，並更新設定頁可能改過的狀態
+    const reset = (text: string) => {
       window.clearTimeout(editDebounce.current);
       setSourceText(text);
       setPanel(null);
       setDetected(null);
-      // 每次觸發都重讀設定，讓設定頁的變更即時生效
       void loadEngines();
       api.popupPinned().then(setPinned).catch(console.error);
+    };
+
+    const offTooLong = Events.On("text-too-long", (event) => {
+      reset("");
+      requestSeq.current++; // 忽略還在進行的翻譯
+      setLoading(false);
+      setResult("");
+      setShowSource(false);
+      setFailure({
+        kind: "tooLong",
+        used: event.data,
+        max: MAX_TEXT_LENGTH,
+        need: 0,
+        model: "",
+        message: "",
+      });
+      api
+        .getSettings()
+        .then((s) => applyTheme(s.theme, s.themeColor))
+        .catch(console.error);
+    });
+
+    const offTranslate = Events.On("translate-request", async (event) => {
+      const text = event.data;
+      reset(text);
+      // 每次觸發都重讀設定，讓設定頁的變更即時生效
       let engine = "google-cloud";
       let targetLang = "zh-TW";
       try {
@@ -116,6 +144,10 @@ export default function Popup() {
       setTarget(targetLang);
       void runTranslate(text, engine, targetLang);
     });
+    return () => {
+      offTooLong();
+      offTranslate();
+    };
   }, [loadEngines, runTranslate]);
 
   // popup 不搶焦點：Esc 由後端在 popup 顯示期間暫時註冊的熱鍵處理；

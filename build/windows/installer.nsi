@@ -65,9 +65,10 @@ Section "Install"
   CreateShortcut "$SMPROGRAMS\${PRODUCT}.lnk" "$INSTDIR\${PRODUCT}.exe"
 
   ; 已開啟開機自動啟動時，把路徑更新為這次安裝的位置
+  ; （--autostart 與 internal/platform/autostart.go 一致）
   ReadRegStr $0 HKCU "${RUN_KEY}" "${PRODUCT}"
   StrCmp $0 "" +2
-    WriteRegStr HKCU "${RUN_KEY}" "${PRODUCT}" '"$INSTDIR\${PRODUCT}.exe"'
+    WriteRegStr HKCU "${RUN_KEY}" "${PRODUCT}" '"$INSTDIR\${PRODUCT}.exe" --autostart'
 
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${PRODUCT}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"

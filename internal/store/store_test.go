@@ -3,6 +3,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -63,5 +64,32 @@ func TestReadsTauriStoreFormat(t *testing.T) {
 	found, err := File{"settings.json", "settings"}.Load(&s)
 	if !found || err != nil || s.DefaultEngine != "gemini" || s.HotkeyEnabled {
 		t.Fatalf("found=%v err=%v s=%+v", found, err, s)
+	}
+}
+
+func TestCorruptFileFallsBackToBackup(t *testing.T) {
+	dir := useTempDir(t)
+	p := filepath.Join(dir, "usage.json")
+	f := File{"usage.json", "usage"}
+	for _, n := range []int{1, 2} {
+		if err := f.Save(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, broken := range []string{"", "{\"usage\":", "null"} {
+		if err := os.WriteFile(p, []byte(broken), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var got int
+		if found, err := f.Load(&got); broken != "null" && (!found || err != nil || got != 1) {
+			t.Fatalf("%q: found=%v err=%v got=%d", broken, found, err, got)
+		}
+		// 損毀的內容不能蓋掉備份
+		if err := f.Save(3); err != nil {
+			t.Fatal(err)
+		}
+		if raw, _ := os.ReadFile(p + backupSuffix); !strings.Contains(string(raw), "1") {
+			t.Fatalf("%q: backup overwritten: %s", broken, raw)
+		}
 	}
 }

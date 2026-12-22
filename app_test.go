@@ -1,9 +1,12 @@
 package main
 
 import (
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	"mytranslator/internal/engine"
 	"mytranslator/internal/settings"
 	"mytranslator/internal/store"
 )
@@ -56,5 +59,20 @@ func TestUsageAccountDoesNotWaitForSync(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("account() blocked by a running sync")
+	}
+}
+
+// 彈窗的原文可以編輯，太長時不能送出計費。
+func TestTranslateRejectsLongText(t *testing.T) {
+	a := newTestApp(t)
+	_, err := a.Translate(t.Context(), geminiID, strings.Repeat("字", maxTextLen+1), "en")
+	var long *TooLongError
+	if !errors.As(err, &long) || long.Len != maxTextLen+1 {
+		t.Fatalf("got %v", err)
+	}
+	// 剛好在上限時照常處理（測試環境沒有 key）
+	_, err = a.Translate(t.Context(), geminiID, strings.Repeat("字", maxTextLen), "en")
+	if !errors.Is(err, engine.ErrMissingAPIKey) {
+		t.Fatalf("got %v", err)
 	}
 }

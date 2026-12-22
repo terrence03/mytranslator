@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -34,7 +35,8 @@ func (Gemini) Translate(ctx context.Context, req Request, c Context) (Response, 
 	if model == "" {
 		model = DefaultGeminiModel
 	}
-	url := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent", model)
+	endpoint := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent",
+		url.PathEscape(model))
 
 	userText := fmt.Sprintf("Translate into %s:\n\n%s", LangDisplay(req.Target), req.Text)
 	// Gemma 系列不支援 system_instruction，改併入 user 訊息
@@ -53,7 +55,7 @@ func (Gemini) Translate(ctx context.Context, req Request, c Context) (Response, 
 		payload["system_instruction"] = map[string]any{"parts": []geminiPart{{Text: geminiSystemPrompt}}}
 	}
 
-	r, err := postJSON(ctx, url, c.APIKey, payload)
+	r, err := postJSON(ctx, endpoint, c.APIKey, payload)
 	if err != nil {
 		return Response{Requests: r.counted}, err
 	}

@@ -82,3 +82,28 @@ func TestWatchProgrammaticWrites(t *testing.T) {
 		t.Fatalf("writes without Ctrl must not trigger, got %d", n)
 	}
 }
+
+func TestWatchDisabledThenEnabled(t *testing.T) {
+	src := &fakeSource{mod: true}
+	var enabled atomic.Bool
+	var fired atomic.Int32
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go Watch(ctx, src, enabled.Load, nil, func() { fired.Add(1) })
+	double := func() {
+		src.copy(1)
+		time.Sleep(150 * time.Millisecond)
+		src.copy(1)
+		time.Sleep(4 * PollInterval)
+	}
+	double()
+	enabled.Store(true)
+	time.Sleep(DisabledInterval + 4*PollInterval)
+	if n := fired.Load(); n != 0 {
+		t.Fatalf("triggered while disabled: %d", n)
+	}
+	double()
+	if n := fired.Load(); n != 1 {
+		t.Fatalf("want 1 trigger after enabling, got %d", n)
+	}
+}

@@ -24,8 +24,15 @@ import (
 // version 由建置時的 -ldflags "-X main.version=..." 注入（取自 package.json）。
 var version = "dev"
 
-// maxTextLen 超過此長度不觸發翻譯，避免誤觸大檔複製。
+// maxTextLen 是單次翻譯的字元上限，避免誤把大量內容送出計費。
 const maxTextLen = 5000
+
+// TooLongError 是文字超過 maxTextLen。
+type TooLongError struct{ Len int }
+
+func (e *TooLongError) Error() string {
+	return fmt.Sprintf("文字太長（%d 字元），一次最多翻譯 %d 字元", e.Len, maxTextLen)
+}
 
 // TranslateResponse 欄位與 Tauri 版相同。
 type TranslateResponse struct {
@@ -76,6 +83,7 @@ func NewApp(st *settings.Store) *App {
 // start 啟動剪貼簿監看與備用快捷鍵，在 app 啟動後呼叫。
 func (a *App) start() {
 	go a.usageSync.run(a.settings.Get)
+	platform.UpgradeAutostart()
 
 	src, err := trigger.NewPlatformSource()
 	if err != nil {
@@ -124,7 +132,11 @@ func (a *App) translateClipboard() {
 	time.Sleep(30 * time.Millisecond)
 	text, ok := a.app.Clipboard.Text()
 	text = strings.TrimSpace(text)
-	if !ok || text == "" || utf8.RuneCountInString(text) > maxTextLen {
+	if !ok || text == "" {
+		return
+	}
+	if n := utf8.RuneCountInString(text); n > maxTextLen {
+		a.popup.ShowTooLong(n)
 		return
 	}
 	a.popup.Show(text)
@@ -137,8 +149,13 @@ func (a *App) Translate(ctx context.Context, engineID, text, target string) (Tra
 	if !ok {
 		return TranslateResponse{}, translateError(fmt.Errorf("未知的翻譯引擎：%s", engineID))
 	}
+	// 彈窗的原文可以編輯，所以這裡也要檢查
+	n := utf8.RuneCountInString(text)
+	if n > maxTextLen {
+		return TranslateResponse{}, translateError(&TooLongError{n})
+	}
 	s := a.settings.Get()
-	chars := uint64(utf8.RuneCountInString(text))
+	chars := uint64(n)
 	if err := usage.CheckLimit(engineID, e.Name(), s, chars); err != nil {
 		return TranslateResponse{}, translateError(err)
 	}

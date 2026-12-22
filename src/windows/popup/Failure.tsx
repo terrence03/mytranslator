@@ -7,8 +7,9 @@ type Action = "retry" | "settings";
 interface View {
   title: string;
   desc: string;
-  action: Action;
-  label: string;
+  /** 省略時不顯示按鈕：重試或換引擎都沒有幫助 */
+  action?: Action;
+  label?: string;
   /** 真正的失敗用錯誤色；額度與設定問題不用 */
   isError?: boolean;
 }
@@ -76,6 +77,11 @@ function describe(f: TranslateFailure, engineName: string): View {
         action: "settings",
         label: "調整上限",
       };
+    case "tooLong":
+      return {
+        title: "文字太長，沒有翻譯",
+        desc: `共 ${formatNumber(f.used)} 字元，一次最多 ${formatNumber(f.max)} 字元。請分段翻譯。`,
+      };
     default:
       return {
         title: "翻譯失敗",
@@ -138,9 +144,11 @@ export function Failure({
           {v.desc}
         </p>
       </div>
-      <div className="flex flex-wrap gap-2">
-        {switchFirst ? [swap, main] : [main, swap]}
-      </div>
+      {v.action && (
+        <div className="flex flex-wrap gap-2">
+          {switchFirst ? [swap, main] : [main, swap]}
+        </div>
+      )}
     </div>
   );
 }

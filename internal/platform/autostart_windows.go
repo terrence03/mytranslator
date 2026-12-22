@@ -27,6 +27,23 @@ func AutostartEnabled() bool {
 	return err == nil
 }
 
+// UpgradeAutostart 替舊版寫入的項目補上 AutostartArg。只處理指向目前執行檔的項目，
+// 也不動工作管理員的停用標記。
+func UpgradeAutostart() {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	if v, _, err := k.GetStringValue(AutostartName); err == nil && v == `"`+exe+`"` {
+		_ = k.SetStringValue(AutostartName, autostartCommand(exe))
+	}
+}
+
 // SetAutostart 寫入或移除 HKCU Run 項目，指向目前執行檔。
 func SetAutostart(enabled bool) error {
 	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE)
@@ -44,7 +61,7 @@ func SetAutostart(enabled bool) error {
 	if err != nil {
 		return err
 	}
-	if err := k.SetStringValue(AutostartName, `"`+exe+`"`); err != nil {
+	if err := k.SetStringValue(AutostartName, autostartCommand(exe)); err != nil {
 		return err
 	}
 	// 使用者若曾在工作管理員停用，清掉停用標記，讓這裡的開關確實生效

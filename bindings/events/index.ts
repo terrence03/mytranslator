@@ -19,6 +19,11 @@ export const HotkeyEnabled = "hotkey-enabled";
 export const OpenEngineSettings = "open-engine-settings";
 
 /**
+ * Name of the custom event "text-too-long".
+ */
+export const TextTooLong = "text-too-long";
+
+/**
  * Name of the custom event "translate-request".
  */
 export const TranslateRequest = "translate-request";

@@ -127,18 +127,10 @@ export function EnginesPage({
             htmlFor="gemini-model"
             note="建議用 gemini-3.1-flash-lite，約 1 秒內回應。會先思考的模型慢數倍。"
           >
-            <input
-              id="gemini-model"
-              list="gemini-models"
+            <ModelInput
               value={settings.geminiModel}
-              onChange={(e) => update({ geminiModel: e.target.value })}
-              className={`${inputClass} w-56`}
+              onChange={(geminiModel) => update({ geminiModel })}
             />
-            <datalist id="gemini-models">
-              {GEMINI_MODEL_SUGGESTIONS.map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
           </Row>
         )}
         {cur.id === GOOGLE_CLOUD && (
@@ -168,6 +160,42 @@ export function EnginesPage({
       </Card>
       {details && <Note>{details.tip}</Note>}
     </div>
+  );
+}
+
+/** 離開欄位或按 Enter 才儲存，免得翻譯用到打到一半的名稱 */
+function ModelInput({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (model: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  const commit = () => {
+    const model = draft.trim() || value; // 清空時還原
+    setDraft(model);
+    if (model !== value) onChange(model);
+  };
+  return (
+    <>
+      <input
+        id="gemini-model"
+        list="gemini-models"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit();
+        }}
+        className={`${inputClass} w-56`}
+      />
+      <datalist id="gemini-models">
+        {GEMINI_MODEL_SUGGESTIONS.map((m) => (
+          <option key={m} value={m} />
+        ))}
+      </datalist>
+    </>
   );
 }
 

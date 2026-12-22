@@ -63,8 +63,14 @@ func (p *Popup) hideInitial() {
 	application.InvokeSync(func() { platform.HideRaw(p.hwnd()) })
 }
 
-// Show 把 popup 移到游標旁、顯示，並把待翻譯文字送給前端。
-func (p *Popup) Show(text string) {
+// Show 在游標旁顯示 popup 並翻譯 text。
+func (p *Popup) Show(text string) { p.show("translate-request", text) }
+
+// ShowTooLong 在游標旁顯示 popup，說明文字太長而沒有翻譯。
+func (p *Popup) ShowTooLong(length int) { p.show("text-too-long", length) }
+
+// show 把 popup 移到游標旁、顯示，並把事件送給前端。
+func (p *Popup) show(event string, data any) {
 	hwnd := p.hwnd()
 	pinned := p.isPinned()
 	application.InvokeSync(func() {
@@ -86,7 +92,7 @@ func (p *Popup) Show(text string) {
 		}
 		platform.ShowNoActivate(hwnd)
 	})
-	p.app.Event.Emit("translate-request", text)
+	p.app.Event.Emit(event, data)
 
 	p.mu.Lock()
 	defer p.mu.Unlock()

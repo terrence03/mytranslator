@@ -32,12 +32,16 @@ type UsageAccount struct {
 
 // usageSync 定期以服務帳號同步 Google 端的實際用量。
 type usageSync struct {
-	mu     sync.Mutex
-	client *googleusage.Client
-	loaded bool
+	// mu 讓同步與更換帳號依序進行，查詢期間會一直持有
+	mu      sync.Mutex
+	results map[string]syncResult // 依引擎 ID
+
+	// accountMu 只保護以下欄位，不可在持有時連網：設定頁要先讀到帳號才顯示
+	accountMu sync.Mutex
+	client    *googleusage.Client
+	loaded    bool
 	// 金鑰損毀等載入錯誤
 	loadErr error
-	results map[string]syncResult // 依引擎 ID
 }
 
 type syncResult struct {
@@ -45,21 +49,27 @@ type syncResult struct {
 	err error
 }
 
-// load 從憑證庫取得服務帳號；未匯入回傳 nil。呼叫端需持有 mu。
-func (u *usageSync) load() *googleusage.Client {
+// load 從憑證庫取得服務帳號；未匯入或無法讀取時回傳 nil。
+func (u *usageSync) load() (*googleusage.Client, error) {
+	u.accountMu.Lock()
+	defer u.accountMu.Unlock()
 	if !u.loaded {
 		u.loaded = true
 		if raw := secret.Get(usageAccountID); raw != "" {
 			u.client, u.loadErr = googleusage.Parse(raw)
 		}
 	}
-	return u.client
+	return u.client, u.loadErr
+}
+
+func (u *usageSync) setClient(c *googleusage.Client) {
+	u.accountMu.Lock()
+	defer u.accountMu.Unlock()
+	u.client, u.loaded, u.loadErr = c, true, nil
 }
 
 func (u *usageSync) account() UsageAccount {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	c := u.load()
+	c, _ := u.load()
 	if c == nil {
 		return UsageAccount{}
 	}
@@ -85,7 +95,7 @@ func (u *usageSync) set(ctx context.Context, raw string) error {
 		usage.ClearGoogle(googleCloudID)
 		return err
 	}
-	u.client, u.loaded, u.loadErr = c, true, nil
+	u.setClient(c)
 	u.results = map[string]syncResult{googleCloudID: {at: time.Now()}}
 	return nil
 }
@@ -96,7 +106,8 @@ func (u *usageSync) remove() error {
 	if err := secret.Set(usageAccountID, ""); err != nil {
 		return err
 	}
-	u.client, u.loaded, u.loadErr, u.results = nil, true, nil, nil
+	u.setClient(nil)
+	u.results = nil
 	usage.ClearGoogle(googleCloudID)
 	usage.ClearGoogle(geminiID)
 	return nil
@@ -111,7 +122,7 @@ func (u *usageSync) setGeminiProject(ctx context.Context, project string) error 
 		usage.ClearGoogle(geminiID)
 		return nil
 	}
-	c := u.load()
+	c, _ := u.load()
 	if c == nil {
 		return errors.New("請先匯入查用量用的 JSON 檔")
 	}
@@ -148,9 +159,9 @@ func (u *usageSync) resync(ctx context.Context, engineID string, s settings.Sett
 
 // syncLocked 距上次同步不到 gap 時沿用上次結果。呼叫端需持有 mu。
 func (u *usageSync) syncLocked(ctx context.Context, engineID string, s settings.Settings, gap time.Duration) error {
-	c := u.load()
+	c, err := u.load()
 	if c == nil {
-		return u.loadErr
+		return err
 	}
 	if engineID == geminiID && s.GeminiProjectID == "" {
 		return nil
@@ -158,7 +169,6 @@ func (u *usageSync) syncLocked(ctx context.Context, engineID string, s settings.
 	if r := u.results[engineID]; time.Since(r.at) < gap {
 		return r.err
 	}
-	var err error
 	switch engineID {
 	case googleCloudID:
 		err = syncTranslate(ctx, c)
@@ -238,9 +248,7 @@ func (a *App) SetGeminiProject(ctx context.Context, projectID string) error {
 	if err := a.usageSync.setGeminiProject(ctx, projectID); err != nil {
 		return err
 	}
-	s := a.settings.Get()
-	s.GeminiProjectID = projectID
-	return a.settings.Set(s)
+	return a.settings.Update(func(s *settings.Settings) { s.GeminiProjectID = projectID })
 }
 
 // SyncUsage 與 Google 同步引擎的實際用量；未設定時不做事。

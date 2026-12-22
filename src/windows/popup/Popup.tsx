@@ -21,6 +21,9 @@ const SIZES = [
   { px: 26, glyph: 25, name: "大" },
 ];
 
+/** 與後端的 maxTextLen 相同 */
+const MAX_TEXT_LENGTH = 5000;
+
 type Panel = "lang" | "size" | "engine";
 
 export default function Popup() {
@@ -35,6 +38,7 @@ export default function Popup() {
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState<TranslateFailure | null>(null);
   const [alert, setAlert] = useState<UsageAlert | null>(null);
+  const [truncated, setTruncated] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showSource, setShowSource] = useState(false);
   const [pinned, setPinned] = useState(false);
@@ -51,6 +55,7 @@ export default function Popup() {
       setLoading(true);
       setFailure(null);
       setAlert(null);
+      setTruncated(false);
       setCopied(false);
       try {
         const res = await api.translate(engine, text, targetLang);
@@ -58,6 +63,7 @@ export default function Popup() {
         setResult(res.text);
         setDetected(res.detectedSource);
         setAlert(res.usageWarning);
+        setTruncated(res.truncated);
       } catch (e) {
         if (seq !== requestSeq.current) return;
         setResult("");
@@ -89,15 +95,40 @@ export default function Popup() {
       .then((s) => applyTheme(s.theme, s.themeColor))
       .catch(console.error);
 
-    return Events.On("translate-request", async (event) => {
-      const text = event.data;
+    // 彈窗每次顯示時：換上新的原文，並更新設定頁可能改過的狀態
+    const reset = (text: string) => {
       window.clearTimeout(editDebounce.current);
       setSourceText(text);
       setPanel(null);
       setDetected(null);
-      // 每次觸發都重讀設定，讓設定頁的變更即時生效
       void loadEngines();
       api.popupPinned().then(setPinned).catch(console.error);
+    };
+
+    const offTooLong = Events.On("text-too-long", (event) => {
+      reset("");
+      requestSeq.current++; // 忽略還在進行的翻譯
+      setLoading(false);
+      setResult("");
+      setShowSource(false);
+      setFailure({
+        kind: "tooLong",
+        used: event.data,
+        max: MAX_TEXT_LENGTH,
+        need: 0,
+        model: "",
+        message: "",
+      });
+      api
+        .getSettings()
+        .then((s) => applyTheme(s.theme, s.themeColor))
+        .catch(console.error);
+    });
+
+    const offTranslate = Events.On("translate-request", async (event) => {
+      const text = event.data;
+      reset(text);
+      // 每次觸發都重讀設定，讓設定頁的變更即時生效
       let engine = "google-cloud";
       let targetLang = "zh-TW";
       try {
@@ -113,6 +144,10 @@ export default function Popup() {
       setTarget(targetLang);
       void runTranslate(text, engine, targetLang);
     });
+    return () => {
+      offTooLong();
+      offTranslate();
+    };
   }, [loadEngines, runTranslate]);
 
   // popup 不搶焦點：Esc 由後端在 popup 顯示期間暫時註冊的熱鍵處理；
@@ -322,6 +357,14 @@ export default function Popup() {
         </div>
       </div>
 
+      {truncated && ready && (
+        <div
+          role="status"
+          className="shrink-0 bg-warn-bg px-[18px] py-2 text-[13px] leading-5 text-warn"
+        >
+          譯文不完整：引擎提早結束。可縮短原文或改用其他引擎。
+        </div>
+      )}
       {alert && ready && <UsageStrip alert={alert} />}
 
       <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-line px-2.5 py-2">

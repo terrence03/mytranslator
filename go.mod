@@ -1,6 +1,6 @@
 module mytranslator
 
-go 1.26.0
+go 1.26.12
 
 require (
 	github.com/danieljoos/wincred v1.2.3

@@ -21,12 +21,14 @@ const SAMPLE =
 export function Onboarding({
   settings,
   update,
+  onHotkeyChange,
   engines,
   onFinish,
   onSkip,
 }: {
   settings: AppSettings;
   update: (patch: Partial<AppSettings>) => void;
+  onHotkeyChange: (enabled: boolean) => void;
   engines: EngineInfo[];
   onFinish: () => void;
   onSkip: () => void;
@@ -90,7 +92,7 @@ export function Onboarding({
       {step === 2 && (
         <TryStep
           hotkeyEnabled={settings.hotkeyEnabled}
-          onEnableHotkey={() => update({ hotkeyEnabled: true })}
+          onEnableHotkey={() => onHotkeyChange(true)}
           onBack={() => setStep(engine.requiresKey ? 1 : 0)}
           onFinish={onFinish}
         />

@@ -93,13 +93,14 @@ func TestThemeColor(t *testing.T) {
 	}
 }
 
-func TestSetPersists(t *testing.T) {
+func TestUpdatePersists(t *testing.T) {
 	useTempDir(t)
 	st := Load()
-	s := st.Get()
-	s.Theme = "dark"
-	s.GeminiDailyRequestLimit = 500
-	if err := st.Set(s); err != nil {
+	err := st.Update(func(s *Settings) {
+		s.Theme = "dark"
+		s.GeminiDailyRequestLimit = 500
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if got := Load().Get(); got.Theme != "dark" || got.GeminiDailyRequestLimit != 500 {

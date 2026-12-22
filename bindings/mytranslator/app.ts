@@ -141,6 +141,13 @@ export function SetGeminiProject(projectID: string): $CancellablePromise<void> {
 }
 
 /**
+ * SetHotkeyEnabled 由設定頁切換觸發開關，並同步系統匣的勾選。
+ */
+export function SetHotkeyEnabled(enabled: boolean): $CancellablePromise<void> {
+    return $Call.ByID(271660562, enabled);
+}
+
+/**
  * SetPopupFontSize 儲存彈窗的譯文字體大小（px）。
  */
 export function SetPopupFontSize(px: number): $CancellablePromise<void> {
@@ -173,8 +180,8 @@ export function Translate(engineID: string, text: string, target: string): $Canc
 }
 
 /**
- * UpdateSettings 由設定頁呼叫。彈窗字體大小與引導狀態各有專用的方法更新，
- * 這裡保留目前的值，免得被設定頁的舊值蓋掉。
+ * UpdateSettings 由設定頁呼叫。觸發開關、彈窗字體大小與引導狀態各有專用的方法
+ * 更新，這裡保留目前的值，免得被設定頁的舊值蓋掉。
  */
 export function UpdateSettings(s: settings$0.Settings): $CancellablePromise<void> {
     return $Call.ByID(2894041249, s);

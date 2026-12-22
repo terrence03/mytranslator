@@ -38,12 +38,25 @@ func (f File) path() (string, error) {
 	return filepath.Join(dir, f.Name), nil
 }
 
+const backupSuffix = ".bak"
+
 // Load 把 key 的值解到 v。檔案不存在時回傳 (false, nil)，v 不變。
+// 檔案損毀或無法讀取時改用上一次儲存前的備份。
 func (f File) Load(v any) (bool, error) {
 	p, err := f.path()
 	if err != nil {
 		return false, err
 	}
+	found, err := f.load(p, v)
+	if err != nil {
+		if ok, bakErr := f.load(p+backupSuffix, v); ok && bakErr == nil {
+			return true, nil
+		}
+	}
+	return found, err
+}
+
+func (f File) load(p string, v any) (bool, error) {
 	raw, err := os.ReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -62,7 +75,8 @@ func (f File) Load(v any) (bool, error) {
 	return true, json.Unmarshal(val, v)
 }
 
-// Save 寫入 key 的值，保留檔案中其他 key。先寫暫存檔再改名，避免寫到一半損毀。
+// Save 寫入 key 的值，保留檔案中其他 key。先寫暫存檔再改名，避免寫到一半損毀；
+// 原本的內容留作備份。
 func (f File) Save(v any) error {
 	p, err := f.path()
 	if err != nil {
@@ -73,7 +87,12 @@ func (f File) Save(v any) error {
 	}
 	doc := map[string]json.RawMessage{}
 	if raw, err := os.ReadFile(p); err == nil {
-		_ = json.Unmarshal(raw, &doc) // 損毀的舊檔直接覆蓋
+		// 損毀的舊檔直接覆蓋，也不能拿來蓋掉完好的備份
+		if json.Unmarshal(raw, &doc) == nil && doc != nil {
+			_ = os.WriteFile(p+backupSuffix, raw, 0o644)
+		} else {
+			doc = map[string]json.RawMessage{}
+		}
 	}
 	val, err := json.Marshal(v)
 	if err != nil {
@@ -85,8 +104,21 @@ func (f File) Save(v any) error {
 		return err
 	}
 	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, out, 0o644); err != nil {
+	if err := writeSync(tmp, out); err != nil {
 		return err
 	}
 	return os.Rename(tmp, p)
+}
+
+// writeSync 確定內容寫入磁碟才返回，否則改名後斷電可能留下空檔。
+func writeSync(p string, b []byte) error {
+	f, err := os.Create(p)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	return errors.Join(err, f.Close())
 }

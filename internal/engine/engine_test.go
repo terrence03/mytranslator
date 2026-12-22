@@ -133,3 +133,27 @@ func TestGeminiCountsRequestsThatUseQuota(t *testing.T) {
 		}
 	}
 }
+
+func TestParseGeminiFinishReason(t *testing.T) {
+	for reason, truncated := range map[string]bool{
+		"":           false,
+		"STOP":       false,
+		"MAX_TOKENS": true,
+		"SAFETY":     true,
+	} {
+		r, err := parseGemini([]byte(`{"candidates":[{"finishReason":"` + reason +
+			`","content":{"parts":[{"text":"前半"}]}}]}`))
+		if err != nil || r.Text != "前半" || r.Truncated != truncated {
+			t.Errorf("%q: got %+v, %v", reason, r, err)
+		}
+	}
+	// 完全沒有譯文時是錯誤，並附上原因
+	for raw, want := range map[string]string{
+		`{"candidates":[{"finishReason":"SAFETY"}]}`:              "SAFETY",
+		`{"promptFeedback":{"blockReason":"PROHIBITED_CONTENT"}}`: "PROHIBITED_CONTENT",
+	} {
+		if _, err := parseGemini([]byte(raw)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v", raw, err)
+		}
+	}
+}

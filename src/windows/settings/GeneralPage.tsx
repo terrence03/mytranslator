@@ -14,9 +14,11 @@ const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
 export function GeneralPage({
   settings,
   update,
+  onHotkeyChange,
 }: {
   settings: AppSettings;
   update: (patch: Partial<AppSettings>, settling?: boolean) => void;
+  onHotkeyChange: (enabled: boolean) => void;
 }) {
   const [autostart, setAutostart] = useState(false);
   const [hotkey, setHotkey] = useState<HotkeyStatus | null>(null);
@@ -52,7 +54,7 @@ export function GeneralPage({
           <Switch
             label="啟用連按兩次複製翻譯"
             checked={settings.hotkeyEnabled}
-            onChange={(v) => update({ hotkeyEnabled: v })}
+            onChange={onHotkeyChange}
           />
         </div>
       </section>

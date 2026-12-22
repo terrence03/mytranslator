@@ -76,7 +76,7 @@ build/icongen/                # 產生應用程式與系統匣圖示：go run ./
 
 ## 開發
 
-前置需求：Node.js 24+（見 `.nvmrc`）、pnpm、Go 1.26+、wails3 CLI。
+前置需求：Node.js 24+（見 `.nvmrc`）、pnpm、Go 1.26.12+、wails3 CLI。
 
 ```bash
 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
@@ -109,7 +109,7 @@ pnpm build                                  # 前端型別檢查 + 建置
 打 tag 時 GitHub Actions 在 Linux 交叉編譯並發佈 Release（tag 需與 `package.json` 版本相同）：
 
 ```bash
-git tag v0.3.0 && git push origin v0.3.0
+git tag v0.4.0 && git push origin v0.4.0
 ```
 
 產物：安裝版（NSIS `*-setup.exe`，每位使用者安裝、免系統管理員權限）與免安裝版（`*-portable.exe`，僅依賴系統 WebView2）。安裝版可直接覆蓋 Tauri 版，設定、用量與 API key 都會沿用。另有 `ci.yml` 在每次 push/PR 跑前端建置、綁定一致性檢查、Go 測試與 Windows 目標的 vet/編譯。
@@ -118,5 +118,5 @@ git tag v0.3.0 && git push origin v0.3.0
 
 - 只支援 Windows 10/11
 - 所有翻譯引擎都需自備 API key，首次啟動時會引導填入
-- 超過 5000 字元的複製內容不觸發翻譯（避免大檔複製誤觸）
+- 一次最多翻譯 5000 字元，超過時彈窗會提示而不送出
 - 翻譯彈窗顯示期間會暫時佔用 Esc 鍵（用來關閉彈窗；釘選時不佔用）

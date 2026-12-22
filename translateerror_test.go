@@ -22,6 +22,7 @@ func TestTranslateErrorKinds(t *testing.T) {
 		{&engine.QuotaError{Model: "m", Unavailable: true}, `{"kind":"modelUnavailable","used":0,"max":0,"need":0,"model":"m"}`},
 		{&usage.LimitError{Kind: usage.MonthlyChars, Used: 9, Max: 10, Need: 2}, `{"kind":"monthlyLimit","used":9,"max":10,"need":2,"model":""}`},
 		{&usage.LimitError{Kind: usage.DailyRequests, Used: 10, Max: 10}, `{"kind":"dailyLimit","used":10,"max":10,"need":0,"model":""}`},
+		{&TooLongError{Len: 5001}, `{"kind":"tooLong","used":5001,"max":5000,"need":0,"model":""}`},
 		{errors.New("x"), `{"kind":"other","used":0,"max":0,"need":0,"model":""}`},
 	}
 	for _, c := range cases {

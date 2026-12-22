@@ -8,7 +8,9 @@ import type { Events } from "@wailsio/runtime";
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "hotkey-enabled": boolean;
             "open-engine-settings": string;
+            "text-too-long": number;
             "translate-request": string;
         }
     }

@@ -58,7 +58,7 @@ func (Gemini) Translate(ctx context.Context, req Request, c Context) (Response, 
 		return Response{Requests: r.counted}, err
 	}
 	res, err := geminiResponse(r)
-	var ke keyError
+	var ke *KeyError
 	if !errors.As(err, &ke) { // key 無效的請求不屬於任何專案，不計入
 		res.Requests = r.counted
 	}
@@ -68,7 +68,7 @@ func (Gemini) Translate(ctx context.Context, req Request, c Context) (Response, 
 func geminiResponse(r httpResult) (Response, error) {
 	switch {
 	case r.status == 401 || r.status == 403:
-		return Response{}, keyError{errInvalidKey(r.status)}
+		return Response{}, &KeyError{r.status}
 	case r.status == 429:
 		if q := parseQuotaError(r.body); q != nil {
 			return Response{}, q
@@ -78,7 +78,7 @@ func geminiResponse(r httpResult) (Response, error) {
 		detail := apiErrorMessage(r.body)
 		// 400 多半是 key 無效，但也可能是請求參數問題，靠訊息內容區分
 		if r.status == 400 && strings.Contains(detail, "API key") {
-			return Response{}, keyError{errInvalidKey(r.status)}
+			return Response{}, &KeyError{r.status}
 		}
 		if detail == "" {
 			return Response{}, errBadResponse(fmt.Sprintf("HTTP %d", r.status))
@@ -87,9 +87,6 @@ func geminiResponse(r httpResult) (Response, error) {
 	}
 	return parseGemini(r.body)
 }
-
-// keyError 標記 API key 無效的錯誤，訊息不變。
-type keyError struct{ error }
 
 func parseGemini(raw []byte) (Response, error) {
 	var body struct {

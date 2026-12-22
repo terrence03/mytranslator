@@ -6,7 +6,7 @@ Windows 桌面翻譯工具。在任何應用中選取文字後快速按兩次 `C
 
 - **雙擊複製觸發翻譯**：偵測 400ms 內兩次按著 Ctrl 的剪貼簿寫入（`GetClipboardSequenceNumber` + `GetAsyncKeyState`），不攔截、不使用鍵盤 hook，不影響正常複製
 - **備用快捷鍵 `Ctrl+Alt+T`**：翻譯目前剪貼簿內容
-- **不搶焦點的翻譯彈窗**：彈出後可繼續在原本的程式操作；Esc、點擊彈窗外或切換視窗即收起
+- **不搶焦點的翻譯彈窗**：彈出後可繼續在原本的程式操作；Esc、點擊彈窗外或切換視窗即收起；可釘選、調整字體大小、臨時切換語言與引擎
 - **可插拔翻譯引擎**：
   - Cloud Translation API（自備 API key；每月前 50 萬字元免費，需在綁定帳單的 GCP 專案啟用 Cloud Translation API）
   - Gemini API（自備 API key，可於 [Google AI Studio](https://aistudio.google.com/apikey) 免費取得）
@@ -99,4 +99,4 @@ git tag v0.2.0 && git push origin v0.2.0
 - 只支援 Windows 10/11
 - 所有翻譯引擎都需自備 API key，首次使用前請到設定頁填入
 - 超過 5000 字元的複製內容不觸發翻譯（避免大檔複製誤觸）
-- 翻譯彈窗顯示期間會暫時佔用 Esc 鍵（用來關閉彈窗）
+- 翻譯彈窗顯示期間會暫時佔用 Esc 鍵（用來關閉彈窗；釘選時不佔用）

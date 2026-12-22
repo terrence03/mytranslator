@@ -23,7 +23,16 @@ type Settings struct {
 	GeminiDailyRequestLimit uint64 `json:"geminiDailyRequestLimit"`
 	// Gemini API key 所屬的 Google Cloud 專案，用來查詢實際用量；空字串表示不查詢
 	GeminiProjectID string `json:"geminiProjectId"`
+	// 翻譯彈窗的譯文字體大小（px），由彈窗調整
+	PopupFontSize int `json:"popupFontSize"`
 }
+
+// 彈窗字體大小的合理範圍
+const (
+	MinPopupFontSize     = 12
+	MaxPopupFontSize     = 32
+	defaultPopupFontSize = 18
+)
 
 // Default 回傳預設設定。
 func Default() Settings {
@@ -36,6 +45,7 @@ func Default() Settings {
 		// Cloud Translation 每月免費額度
 		GoogleCloudMonthlyCharLimit: 500_000,
 		GeminiDailyRequestLimit:     0,
+		PopupFontSize:               defaultPopupFontSize,
 	}
 }
 
@@ -73,6 +83,9 @@ func migrate(s *Settings) {
 	}
 	if s.Theme == "" {
 		s.Theme = "system"
+	}
+	if s.PopupFontSize < MinPopupFontSize || s.PopupFontSize > MaxPopupFontSize {
+		s.PopupFontSize = defaultPopupFontSize
 	}
 }
 

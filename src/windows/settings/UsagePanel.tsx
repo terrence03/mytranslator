@@ -1,15 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { Browser } from "@wailsio/runtime";
-import { Button, LinkButton, Note, inputClass } from "./ui";
-import {
-  GEMINI,
-  formatNumber,
-  formatTime,
-  nextPacificMidnight,
-  viewUsage,
-  type UsageStore,
-  type UsageView,
-} from "./usage";
+import { Button, LinkButton, Note, inputClass } from "../../components/ui";
+import { GEMINI } from "../../lib/engines";
+import { formatNumber, formatTime, nextPacificMidnight } from "../../lib/format";
+import { viewUsage, type UsageStore, type UsageView } from "./usage";
 
 /** 引擎設定中的用量區塊：數字、來源與同步狀態、自訂上限 */
 export function UsagePanel({

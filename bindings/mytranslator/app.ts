@@ -75,6 +75,17 @@ export function ListEngines(): $CancellablePromise<engine$0.Info[] | null> {
 }
 
 /**
+ * OpenEngineSettings 收起彈窗，開啟設定視窗並切到指定引擎。
+ */
+export function OpenEngineSettings(engineID: string): $CancellablePromise<void> {
+    return $Call.ByID(2941914978, engineID);
+}
+
+export function PopupPinned(): $CancellablePromise<boolean> {
+    return $Call.ByID(1283746543);
+}
+
+/**
  * RemoveUsageAccount 移除服務帳號，回到本機估算。
  */
 export function RemoveUsageAccount(): $CancellablePromise<void> {
@@ -109,6 +120,20 @@ export function SetGeminiProject(projectID: string): $CancellablePromise<void> {
 }
 
 /**
+ * SetPopupFontSize 儲存彈窗的譯文字體大小（px）。
+ */
+export function SetPopupFontSize(px: number): $CancellablePromise<void> {
+    return $Call.ByID(3519758595, px);
+}
+
+/**
+ * SetPopupPinned 釘選彈窗：點擊外部或切換視窗時不收起，也不再攔下 Esc。
+ */
+export function SetPopupPinned(pinned: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2785881101, pinned);
+}
+
+/**
  * SetUsageAccount 匯入服務帳號金鑰 JSON，並立即同步一次驗證可用。
  */
 export function SetUsageAccount(keyJSON: string): $CancellablePromise<void> {
@@ -126,6 +151,10 @@ export function Translate(engineID: string, text: string, target: string): $Canc
     return $Call.ByID(2629536045, engineID, text, target);
 }
 
+/**
+ * UpdateSettings 由設定頁呼叫。彈窗字體大小只由 SetPopupFontSize 更新，
+ * 這裡保留目前的值，免得被設定頁的舊值蓋掉。
+ */
 export function UpdateSettings(s: settings$0.Settings): $CancellablePromise<void> {
     return $Call.ByID(2894041249, s);
 }

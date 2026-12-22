@@ -20,6 +20,7 @@ var trayIcon []byte
 
 func init() {
 	application.RegisterEvent[string]("translate-request")
+	application.RegisterEvent[string]("open-engine-settings")
 }
 
 func main() {
@@ -65,6 +66,10 @@ func main() {
 		go popup.Hide()
 	})
 	svc.popup = popup
+	svc.showSettings = func() {
+		mainWin.Show()
+		mainWin.Focus()
+	}
 
 	setupTray(app, svc, mainWin)
 

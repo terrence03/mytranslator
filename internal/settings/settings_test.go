@@ -49,6 +49,17 @@ func TestMigratesLegacyValues(t *testing.T) {
 	}
 }
 
+func TestInvalidPopupFontSizeFallsBack(t *testing.T) {
+	dir := useTempDir(t)
+	for raw, want := range map[string]int{"0": 18, "999": 18, "26": 26} {
+		os.WriteFile(filepath.Join(dir, "settings.json"),
+			[]byte(`{"settings":{"popupFontSize":`+raw+`}}`), 0o644)
+		if got := Load().Get().PopupFontSize; got != want {
+			t.Errorf("%s: got %d want %d", raw, got, want)
+		}
+	}
+}
+
 func TestSetPersists(t *testing.T) {
 	useTempDir(t)
 	st := Load()

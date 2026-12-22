@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Events } from "@wailsio/runtime";
 import {
   api,
   type AppSettings,
@@ -45,6 +46,10 @@ export default function Settings() {
     projectId: "",
     clientEmail: "",
   });
+  // 彈窗要求開啟的引擎；seq 讓重複要求同一個引擎時也會切換
+  const [requested, setRequested] = useState<{ engine?: string; seq: number }>({
+    seq: 0,
+  });
   const store = useUsage();
 
   const loadAccount = useCallback(
@@ -59,6 +64,15 @@ export default function Settings() {
     );
     api.listEngines().then(setEngines).catch(console.error);
   }, [loadAccount]);
+
+  useEffect(
+    () =>
+      Events.On("open-engine-settings", (event) => {
+        setRequested((r) => ({ engine: event.data, seq: r.seq + 1 }));
+        setTab("engines");
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (settings) applyTheme(settings.theme);
@@ -98,7 +112,10 @@ export default function Settings() {
             key={t.id}
             type="button"
             aria-current={t.id === tab ? "page" : undefined}
-            onClick={() => setTab(t.id)}
+            onClick={() => {
+              setRequested((r) => ({ seq: r.seq }));
+              setTab(t.id);
+            }}
             className={`flex h-10 items-center gap-2.5 rounded-lg px-3 text-left whitespace-nowrap ${
               t.id === tab
                 ? "bg-sunk font-medium text-ink"
@@ -127,6 +144,8 @@ export default function Settings() {
           {tab === "general" && <GeneralPage settings={settings} update={update} />}
           {tab === "engines" && (
             <EnginesPage
+              key={requested.seq}
+              initialEngine={requested.engine}
               settings={settings}
               update={update}
               engines={engines}

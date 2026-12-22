@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type AppSettings, type HotkeyStatus } from "../../lib/api";
 import { TARGET_LANGS } from "../../lib/languages";
 import type { ThemeMode } from "../../lib/theme";
-import { Card, Note, PageTitle, Row, Switch, inputClass } from "./ui";
+import { Card, Note, PageTitle, Row, Switch, inputClass } from "../../components/ui";
 
 const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
   { value: "light", label: "淺色" },

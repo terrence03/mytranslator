@@ -29,4 +29,9 @@ export interface Settings {
      * Gemini API key 所屬的 Google Cloud 專案，用來查詢實際用量；空字串表示不查詢
      */
     "geminiProjectId": string;
+
+    /**
+     * 翻譯彈窗的譯文字體大小（px），由彈窗調整
+     */
+    "popupFontSize": number;
 }

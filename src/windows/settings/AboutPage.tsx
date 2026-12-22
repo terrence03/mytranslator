@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Browser } from "@wailsio/runtime";
 import { api, errorMessage, type UpdateInfo } from "../../lib/api";
-import { Button, IDLE, PageTitle, StatusNote, type Status } from "./ui";
+import { Button, IDLE, PageTitle, StatusNote, type Status } from "../../components/ui";
 
 export function AboutPage() {
   const [version, setVersion] = useState("");

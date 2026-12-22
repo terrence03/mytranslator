@@ -31,6 +31,7 @@ type Popup struct {
 
 	mu          sync.Mutex
 	stopDismiss context.CancelFunc
+	pinned      bool
 }
 
 func newPopupWindow(app *application.App) *application.WebviewWindow {
@@ -65,7 +66,11 @@ func (p *Popup) hideInitial() {
 // Show 把 popup 移到游標旁、顯示，並把待翻譯文字送給前端。
 func (p *Popup) Show(text string) {
 	hwnd := p.hwnd()
+	pinned := p.isPinned()
 	application.InvokeSync(func() {
+		if pinned {
+			return // 已顯示在使用者選的位置
+		}
 		if cx, cy, ok := platform.CursorPos(); ok {
 			if scr := p.app.Screen.ScreenNearestPhysicalPoint(application.Point{X: cx, Y: cy}); scr != nil {
 				scale := float64(scr.ScaleFactor)
@@ -83,25 +88,68 @@ func (p *Popup) Show(text string) {
 	})
 	p.app.Event.Emit("translate-request", text)
 
-	ctx, cancel := context.WithCancel(context.Background())
 	p.mu.Lock()
-	if p.stopDismiss != nil {
-		p.stopDismiss()
+	defer p.mu.Unlock()
+	if !p.pinned {
+		p.watch()
 	}
-	p.stopDismiss = cancel
-	p.mu.Unlock()
-	p.hotkeys.SetEscape(true)
-	go platform.WatchDismiss(ctx, hwnd, func(string) { p.Hide() })
 }
 
-// Hide 收起 popup（Esc、✕、點擊外部、切換視窗）。
-func (p *Popup) Hide() {
-	p.mu.Lock()
+// watch 開始攔下 Esc，並在點擊外部或切換視窗時收起。呼叫端需持有 mu。
+func (p *Popup) watch() {
+	p.unwatch()
+	ctx, cancel := context.WithCancel(context.Background())
+	p.stopDismiss = cancel
+	p.hotkeys.SetEscape(true)
+	go platform.WatchDismiss(ctx, p.hwnd(), func(string) {
+		if ctx.Err() == nil {
+			p.dismiss()
+		}
+	})
+}
+
+// unwatch 停止自動收起，把 Esc 還給其他程式。呼叫端需持有 mu。
+func (p *Popup) unwatch() {
 	if p.stopDismiss != nil {
 		p.stopDismiss()
 		p.stopDismiss = nil
 	}
-	p.mu.Unlock()
 	p.hotkeys.SetEscape(false)
+}
+
+// SetPinned 釘選後不會自動收起，也不再佔用 Esc；再次觸發翻譯時留在原位。
+func (p *Popup) SetPinned(pinned bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.pinned == pinned {
+		return
+	}
+	p.pinned = pinned
+	if pinned {
+		p.unwatch()
+	} else {
+		p.watch()
+	}
+}
+
+func (p *Popup) isPinned() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.pinned
+}
+
+// dismiss 是自動收起（Esc 熱鍵、點擊外部、切換視窗），釘選時不動作。
+func (p *Popup) dismiss() {
+	if !p.isPinned() {
+		p.Hide()
+	}
+}
+
+// Hide 收起 popup 並取消釘選。
+func (p *Popup) Hide() {
+	p.mu.Lock()
+	p.pinned = false
+	p.unwatch()
+	p.mu.Unlock()
 	application.InvokeSync(func() { platform.HideRaw(p.hwnd()) })
 }

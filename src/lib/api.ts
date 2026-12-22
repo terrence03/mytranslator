@@ -5,7 +5,34 @@ export interface TranslateResponse {
   text: string;
   detectedSource: string | null;
   engine: string;
-  usageWarning: string | null;
+  usageWarning: UsageAlert | null;
+}
+
+/** 接近用量上限（80% 以上）的提醒 */
+export interface UsageAlert {
+  /** true：今日請求數；false：本月字元數 */
+  daily: boolean;
+  used: number;
+  max: number;
+}
+
+/** 翻譯失敗的種類與數字，欄位與後端 TranslateError 相同 */
+export interface TranslateFailure {
+  kind:
+    | "missingKey"
+    | "invalidKey"
+    | "network"
+    | "rateLimited"
+    | "quota"
+    | "modelUnavailable"
+    | "monthlyLimit"
+    | "dailyLimit"
+    | "other";
+  used: number;
+  max: number;
+  need: number;
+  model: string;
+  message: string;
 }
 
 /** 用量；週期以太平洋時間切分，與 Google 一致 */
@@ -64,6 +91,8 @@ export interface AppSettings {
   geminiDailyRequestLimit: number;
   /** 查詢 Gemini 實際用量的專案，空字串表示不查詢 */
   geminiProjectId: string;
+  /** 翻譯彈窗的譯文字體大小（px） */
+  popupFontSize: number;
 }
 
 export interface HotkeyStatus {
@@ -85,6 +114,19 @@ export interface UpdateInfo {
 /** Go 回傳的 error 在前端是 RuntimeError，取出訊息本身 */
 export function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
+}
+
+/** 後端把失敗的種類放在例外的 cause；其他例外一律視為 other */
+export function translateFailure(e: unknown): TranslateFailure {
+  const cause = (e instanceof Error ? e.cause : null) as Partial<TranslateFailure> | null;
+  return {
+    kind: cause?.kind ?? "other",
+    used: cause?.used ?? 0,
+    max: cause?.max ?? 0,
+    need: cause?.need ?? 0,
+    model: cause?.model ?? "",
+    message: errorMessage(e),
+  };
 }
 
 export const api = {
@@ -114,4 +156,9 @@ export const api = {
   appVersion: () => App.AppVersion(),
   checkForUpdate: () => App.CheckForUpdate() as Promise<UpdateInfo>,
   hidePopup: () => App.HidePopup(),
+  popupPinned: () => App.PopupPinned(),
+  setPopupPinned: (pinned: boolean) => App.SetPopupPinned(pinned),
+  setPopupFontSize: (px: number) => App.SetPopupFontSize(px),
+  /** 收起彈窗並開啟設定視窗的翻譯引擎頁 */
+  openEngineSettings: (engineId: string) => App.OpenEngineSettings(engineId),
 };

@@ -5,9 +5,8 @@ import {
   type EngineUsage,
   type ModelLimit,
 } from "../../lib/api";
+import { GEMINI, GOOGLE_CLOUD } from "../../lib/engines";
 
-export const GOOGLE_CLOUD = "google-cloud";
-export const GEMINI = "gemini";
 const METERED = [GOOGLE_CLOUD, GEMINI];
 
 export interface UsageStore {
@@ -136,30 +135,4 @@ export function viewUsage(
           )
         : [],
   };
-}
-
-const nf = new Intl.NumberFormat("en-US");
-export const formatNumber = (n: number) => nf.format(n);
-
-export const formatTime = (ms: number) =>
-  new Date(ms).toLocaleString("zh-TW", {
-    month: "numeric",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
-
-/** 下一次太平洋時間零時，以使用者的時區顯示 */
-export function nextPacificMidnight(): string {
-  const now = new Date();
-  const pacific = new Date(
-    now.toLocaleString("en-US", { timeZone: "America/Los_Angeles" }),
-  );
-  const elapsed =
-    (pacific.getHours() * 60 + pacific.getMinutes()) * 60 + pacific.getSeconds();
-  return new Date(now.getTime() + (86400 - elapsed) * 1000).toLocaleTimeString(
-    "zh-TW",
-    { hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
-  );
 }

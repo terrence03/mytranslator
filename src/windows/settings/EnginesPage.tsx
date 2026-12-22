@@ -19,9 +19,10 @@ import {
   StatusNote,
   inputClass,
   type Status,
-} from "./ui";
+} from "../../components/ui";
 import { UsagePanel } from "./UsagePanel";
-import { GEMINI, GOOGLE_CLOUD, type UsageStore } from "./usage";
+import { GEMINI, GOOGLE_CLOUD } from "../../lib/engines";
+import type { UsageStore } from "./usage";
 
 const GEMINI_MODEL_SUGGESTIONS = [
   "gemini-3.1-flash-lite",
@@ -57,6 +58,7 @@ export function EnginesPage({
   account,
   store,
   onSetupUsage,
+  initialEngine,
 }: {
   settings: AppSettings;
   update: (patch: Partial<AppSettings>) => void;
@@ -64,8 +66,10 @@ export function EnginesPage({
   account: UsageAccount;
   store: UsageStore;
   onSetupUsage: () => void;
+  /** 一開始顯示的引擎；未指定時為預設引擎 */
+  initialEngine?: string;
 }) {
-  const [selected, setSelected] = useState(settings.defaultEngine);
+  const [selected, setSelected] = useState(initialEngine ?? settings.defaultEngine);
   const [hasKey, setHasKey] = useState<Record<string, boolean>>({});
 
   useEffect(() => {

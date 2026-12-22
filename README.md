@@ -2,6 +2,11 @@
 
 Windows 桌面翻譯工具。在任何應用中選取文字後快速按兩次 `Ctrl+C`，翻譯結果即彈出在游標旁。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/popup-dark.png">
+  <img src="docs/images/popup-light.png" alt="在文章中選取一句英文，繁體中文譯文顯示在游標旁的彈窗中" width="800">
+</picture>
+
 ## 功能
 
 - **雙擊複製觸發翻譯**：偵測 400ms 內兩次按著 Ctrl 的剪貼簿寫入（`GetClipboardSequenceNumber` + `GetAsyncKeyState`），不攔截、不使用鍵盤 hook，不影響正常複製
@@ -15,6 +20,18 @@ Windows 桌面翻譯工具。在任何應用中選取文字後快速按兩次 `C
 - 首次啟動時引導選擇引擎、填入 API key 並試用一次（可在設定的「關於」頁再看一次）
 - 淺色、深色主題與可自訂的主題顏色
 - 常駐系統匣、單一實例、可設定開機自啟
+
+## 畫面
+
+| 翻譯引擎與用量 | 主題顏色 |
+|---|---|
+| ![設定視窗的翻譯引擎頁：API key 與本月用量](docs/images/settings-engines.png) | ![設定視窗的一般頁：預設色與自訂主題顏色](docs/images/settings-theme.png) |
+
+首次啟動時會引導選擇引擎並填入 API key：
+
+<img src="docs/images/onboarding.png" alt="首次啟動引導：選擇翻譯引擎" width="600">
+
+畫面中的用量為示範資料。
 
 ## 顯示 Google 端的實際用量（選用）
 

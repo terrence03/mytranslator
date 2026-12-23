@@ -1,125 +1,110 @@
 # MyTranslator
 
-Windows 桌面翻譯工具。在任何應用中選取文字後快速按兩次 `Ctrl+C`，翻譯結果即彈出在游標旁。
+Windows 桌面翻譯工具。在任何程式中選取文字，按住 `Ctrl` 連按兩次 `C`，譯文就會出現在游標旁。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/popup-dark.png">
   <img src="docs/images/popup-light.png" alt="在文章中選取一句英文，繁體中文譯文顯示在游標旁的彈窗中" width="800">
 </picture>
 
-## 功能
+**[下載最新版](https://github.com/terrence03/mytranslator/releases/latest)**（Windows 10 / 11）
 
-- **雙擊複製觸發翻譯**：偵測 400ms 內兩次按著 Ctrl 的剪貼簿寫入（`GetClipboardSequenceNumber` + `GetAsyncKeyState`），不攔截、不使用鍵盤 hook，不影響正常複製
-- **備用快捷鍵 `Ctrl+Alt+T`**：翻譯目前剪貼簿內容
-- **不搶焦點的翻譯彈窗**：彈出後可繼續在原本的程式操作；Esc、點擊彈窗外或切換視窗即收起；可釘選、調整字體大小、臨時切換語言與引擎
-- **可插拔翻譯引擎**：
-  - Cloud Translation API（自備 API key；每月前 50 萬字元免費，需在綁定帳單的 GCP 專案啟用 Cloud Translation API）
-  - Gemini API（自備 API key，可於 [Google AI Studio](https://aistudio.google.com/apikey) 免費取得）
-- 用量顯示與上限（Google Cloud 每月字元、Gemini 每日請求）：預設為本機估算；匯入服務帳號後改為顯示 Google 端的實際用量
-- API key 與服務帳號金鑰儲存於 Windows 憑證管理員
-- 首次啟動時引導選擇引擎、填入 API key 並試用一次（可在設定的「關於」頁再看一次）
-- 淺色、深色主題與可自訂的主題顏色
-- 程式內更新：在「關於」頁檢查並安裝新版，不必重新下載安裝
-- 常駐系統匣、單一實例、可設定開機自啟
+## 特色
 
-## 畫面
+- **不打斷工作**：譯文彈出後仍可繼續操作原本的程式，也不影響平常的複製
+- **兩種翻譯引擎**：Google 的 Cloud Translation 與 Gemini，隨時切換
+- **掌握用量**：顯示已用多少，也能設定上限，避免超出免費額度
+- **自訂外觀**：淺色、深色主題，主題顏色與譯文字體大小都能調整
+- **程式內更新**：不必重新下載安裝
+
+支援翻譯成繁體中文、簡體中文、英文、日文、韓文、法文、德文與西班牙文，原文語言會自動偵測。
+
+## 安裝
+
+到[下載頁](https://github.com/terrence03/mytranslator/releases/latest)選擇一種：
+
+| 檔案 | 適合 |
+|---|---|
+| `MyTranslator-…-setup.exe` | 一般使用。不需要系統管理員權限 |
+| `MyTranslator-…-portable.exe` | 不想安裝，下載後直接執行 |
+
+第一次執行時，Windows 可能顯示「Windows 已保護您的電腦」，這是因為程式沒有數位簽章。確認檔案是從上面的下載頁取得後，按「其他資訊」→「仍要執行」。
+
+## 開始使用
+
+第一次開啟時會引導你選擇引擎、填入 API key，並實際試用一次。
+
+<img src="docs/images/onboarding.png" alt="首次啟動引導：選擇翻譯引擎" width="600">
+
+翻譯需要你自己的 API key，兩種引擎擇一即可，也可以都設定：
+
+| 引擎 | 費用 | 取得 API key |
+|---|---|---|
+| **Gemini API** | 有免費額度，不需綁定帳單 | [Google AI Studio](https://aistudio.google.com/apikey) |
+| **Cloud Translation API** | 每月前 50 萬字元免費，需綁定帳單 | [Google Cloud](https://console.cloud.google.com/apis/library/translate.googleapis.com) |
+
+不確定選哪個的話，從 Gemini 開始最簡單。
+
+### 翻譯
+
+1. 選取文字，按住 `Ctrl` 連按兩次 `C`。也可以複製後按 `Ctrl+Alt+T`
+2. 譯文出現在游標旁，按「複製」即可取用
+3. 按 `Esc`、點擊彈窗外或切換視窗，彈窗就會收起
+
+在彈窗中還可以切換語言與引擎、調整字體大小、修改原文重新翻譯，或釘選彈窗讓它留在畫面上。
+
+關閉設定視窗後，程式仍在系統匣執行。要暫停翻譯或結束程式，請點系統匣圖示。
+
+### 設定
 
 | 翻譯引擎與用量 | 主題顏色 |
 |---|---|
 | ![設定視窗的翻譯引擎頁：API key 與本月用量](docs/images/settings-engines.png) | ![設定視窗的一般頁：預設色與自訂主題顏色](docs/images/settings-theme.png) |
 
-首次啟動時會引導選擇引擎並填入 API key：
-
-<img src="docs/images/onboarding.png" alt="首次啟動引導：選擇翻譯引擎" width="600">
-
 畫面中的用量為示範資料。
+
+## 更新
+
+在設定的「關於」頁按「檢查更新」，有新版時按「立即更新」，程式會自動下載並重新啟動，設定與 API key 都會保留。
+
+0.4.0 以前的版本沒有這個功能，請先到下載頁手動更新一次。
+
+## 隱私
+
+- 只有在你觸發翻譯時，文字才會直接傳送給所選的 Google 服務，不經過其他伺服器
+- API key 存放在 Windows 憑證管理員，不會以明文寫入磁碟
+- 使用 Gemini 免費額度時，Google 可能會將內容用於改進產品，請避免翻譯機密資料。詳見 [Gemini API 條款](https://ai.google.dev/gemini-api/terms)
 
 ## 顯示 Google 端的實際用量（選用）
 
-翻譯只需要 API key，不做這段設定也能正常使用（用量由本機估算）。API key 無法查詢用量，要顯示實際值需另外提供服務帳號：
+不做這段設定也能正常翻譯。預設的用量由這台電腦估算；如果你在多台電腦使用，或同一個專案還有其他用途，可以改為顯示 Google 記錄的實際用量：
 
 1. 在翻譯 API key 所屬的 Google Cloud 專案啟用 [Cloud Monitoring API](https://console.cloud.google.com/apis/library/monitoring.googleapis.com)
-2. 建立服務帳號，只授予「Monitoring Viewer」（`roles/monitoring.viewer`）角色
-3. 為它建立 JSON 金鑰，在設定的「實際用量」頁按「選擇檔案」選取該檔案；匯入成功後可刪除下載的檔案
+2. [建立服務帳號](https://console.cloud.google.com/iam-admin/serviceaccounts)，只授予「Monitoring Viewer」角色，再下載 JSON 金鑰
+3. 在設定的「實際用量」頁選擇該檔案。匯入成功後可刪除下載的檔案
 
-Gemini 使用同一個服務帳號：在 Gemini API key 所屬的專案（可在 [AI Studio](https://aistudio.google.com/apikey) 查到）同樣啟用 Cloud Monitoring API，並在 IAM 授予該服務帳號「Monitoring Viewer」，再於同一頁填入 Gemini 專案 ID。
+要一併顯示 Gemini 的用量，請在 Gemini API key 所屬的專案（可在 [AI Studio](https://aistudio.google.com/apikey) 查到）同樣啟用 Cloud Monitoring API，並授予該服務帳號「Monitoring Viewer」角色，再到同一頁填入專案 ID。
 
-之後每 15 分鐘及開啟設定頁時同步，涵蓋整個專案（所有電腦與 API key）。Google 的指標約有 5 分鐘延遲，這段期間以本機計數補上；按「立即同步」可馬上重新查詢，本機計數高於 Google 時會改以查到的數字為準。上限也會依實際用量判斷；Gemini 的每日請求依模型分開計算。
+Google 的數字約晚 5 分鐘，這段期間以本機計數補上。
 
-### Gemini 每日上限的來源
+## 常見問題
 
-Google 的額度會隨模型與帳號層級變動，因此 App 不內建數字，而是自動取得：
+**連按兩次 `C` 沒有反應？**
+確認系統匣選單中的「啟用複製兩次翻譯」已勾選，兩次按鍵間隔要短（0.4 秒內）。仍無反應時，可以複製後改按 `Ctrl+Alt+T`。
 
-- 當日額度用完時，從 Gemini 的 429 回應讀出該模型的上限並記住（只需 API key）
-- 已設定上述服務帳號時，同步用量時一併查詢（只有近 7 天用過的模型查得到）
+**一次能翻譯多長的文字？**
+最多 5000 字元，超過時彈窗會提示，請分段翻譯。
 
-自動取得的上限只用於顯示剩餘次數與 80% 提醒，不會擋下請求；用量超過該數字仍成功時視為過時並捨棄。要擋下請求請在「翻譯引擎」頁填「自訂每日上限」。同一頁的「怎麼計算的？」會說明目前數字的來源。
+**彈窗出現時，其他程式的 `Esc` 沒有作用？**
+彈窗顯示期間會用 `Esc` 來關閉彈窗，收起後即恢復。釘選彈窗時不會佔用。
 
-## 技術棧
+**顯示今日額度已用完？**
+Gemini 的免費額度每天重新計算，彈窗會顯示恢復的時間。急用時可以改用其他模型或 Cloud Translation API。
 
-Go + [Wails v3](https://v3.wails.io/)（系統 WebView2）+ React 19 + TypeScript + Tailwind CSS v4
+**如何確保不會被收費？**
+在「翻譯引擎」頁設定用量上限，達到後就不再送出翻譯。用量是估算值，要完全確保請同時在 Google Cloud 的「配額」頁調低配額。
 
-```
-main.go / app.go / popup.go   # 視窗、系統匣、給前端呼叫的服務、翻譯彈窗
-internal/
-  trigger/                    # 雙擊複製偵測（剪貼簿流水號 + Ctrl 狀態）
-  platform/                   # Win32：備用快捷鍵、游標、不搶焦點的彈窗、開機自啟
-  engine/                     # Engine 介面 + google_cloud / gemini 實作
-  googleusage/                # 以服務帳號向 Cloud Monitoring 查詢實際用量
-  settings/ usage/ store/     # 設定與用量（%APPDATA%\com.chienhua.mytranslator\*.json）
-  secret/                     # API key 與服務帳號金鑰（Windows 憑證管理員）
-  update/                     # 檢查 GitHub 新版、下載並換掉執行檔
-src/                          # 前端（依 URL hash 路由：設定頁 / 翻譯彈窗）
-bindings/                     # wails3 產生的前端綁定（勿手動修改）
-build/windows/                # 圖示、manifest、NSIS 安裝程式腳本
-build/icongen/                # 產生應用程式與系統匣圖示：go run ./build/icongen
-```
+**解除安裝後，設定和 API key 還在嗎？**
+會保留，方便日後重新安裝。想清除 API key，請在解除安裝前到「翻譯引擎」頁按「移除」。
 
-## 開發
-
-前置需求：Node.js 24+（見 `.nvmrc`）、pnpm、Go 1.26.12+、wails3 CLI。
-
-```bash
-go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
-# 在沒有 GTK 的環境（例如 WSL）安裝：CGO_ENABLED=0 go install ...
-pnpm install
-```
-
-### 在 WSL 開發
-
-Windows 版是純 Go（不需要 cgo），可在 WSL 交叉編譯並直接在 Windows 桌面執行：
-
-```bash
-scripts/run-windows.sh          # 建置並在 Windows 啟動（複製到 %USERPROFILE%\MyTranslatorDev）
-pnpm dev                        # 另開終端機啟動 Vite，再執行：
-scripts/run-windows.sh --dev    # app 載入 WSL 的開發伺服器，前端改動即時更新
-scripts/run-windows.sh --build  # 只建置 bin/MyTranslator.exe
-```
-
-修改 Go 服務的方法簽章後，腳本會重新產生 `bindings/`，記得一併提交。
-
-### 測試
-
-```bash
-CGO_ENABLED=0 go test -tags purego ./...   # 偵測狀態機、引擎解析、用量、設定相容性
-pnpm build                                  # 前端型別檢查 + 建置
-```
-
-## 發佈（CI）
-
-打 tag 時 GitHub Actions 在 Linux 交叉編譯並發佈 Release（tag 需與 `package.json` 版本相同）：
-
-```bash
-git tag v0.5.0 && git push origin v0.5.0
-```
-
-產物：安裝版（NSIS `*-setup.exe`，每位使用者安裝、免系統管理員權限）與免安裝版（`*-portable.exe`，僅依賴系統 WebView2）。安裝版可直接覆蓋 Tauri 版，設定、用量與 API key 都會沿用。另有 `ci.yml` 在每次 push/PR 跑前端建置、綁定一致性檢查、Go 測試與 Windows 目標的 vet/編譯。
-
-程式內更新會下載 Release 中的 `MyTranslator-<版本>-portable.exe`，以 GitHub API 提供的 SHA-256 驗證後換掉執行檔（安裝版與免安裝版的執行檔相同），所以這個檔名不可更改。更新不會執行安裝程式：安裝步驟有變動時，需在程式啟動時自行處理。
-
-## 已知限制
-
-- 只支援 Windows 10/11
-- 所有翻譯引擎都需自備 API key，首次啟動時會引導填入
-- 一次最多翻譯 5000 字元，超過時彈窗會提示而不送出
-- 翻譯彈窗顯示期間會暫時佔用 Esc 鍵（用來關閉彈窗；釘選時不佔用）
+遇到其他問題，歡迎到 [Issues](https://github.com/terrence03/mytranslator/issues) 回報。

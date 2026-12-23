@@ -70,6 +70,7 @@ jobs:
       - name: Unit tests
         run: CGO_ENABLED=0 go test -tags purego ./...
 
+      # 程式內更新靠 MyTranslator-<版本>-portable.exe 這個檔名找檔案，不可更改
       - name: Build installer
         run: |
           makensis -V2 -DVERSION="$VERSION" -DEXE=../../bin/MyTranslator.exe \
